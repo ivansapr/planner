@@ -46,7 +46,7 @@ export function exportToICS(
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Wayline//Trip Planner//EN',
+    'PRODID:-//Trip Planner//Trip Planner//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
   ];
@@ -85,7 +85,7 @@ export function exportToICS(
   const a = document.createElement('a');
   const scopeName = scopeTripId && tripLookup[scopeTripId]
     ? tripLookup[scopeTripId].title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    : 'wayline-itinerary';
+    : 'trip-planner-itinerary';
   a.href = url;
   a.download = `${scopeName}.ics`;
   document.body.appendChild(a);
@@ -142,7 +142,7 @@ export function exportToPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   doc.setTextColor(15, 23, 42);
-  doc.text('Wayline Travel Itinerary', margin, y);
+  doc.text('Trip Planner Travel Itinerary', margin, y);
   y += 20;
 
   doc.setFont('helvetica', 'normal');
@@ -248,6 +248,6 @@ export function exportToPDF(
 
   const scopeName = scopeTripId && tripLookup[scopeTripId]
     ? tripLookup[scopeTripId].title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    : 'wayline-itinerary';
+    : 'trip-planner-itinerary';
   doc.save(`${scopeName}.pdf`);
 }

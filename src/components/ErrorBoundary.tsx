@@ -23,7 +23,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
-    console.error('Wayline ErrorBoundary caught:', error);
+    console.error('Trip Planner ErrorBoundary caught:', error);
   }
 
   render() {

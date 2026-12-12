@@ -1,4 +1,4 @@
-# Wayline Firestore Security Specification
+# Trip Planner Firestore Security Specification
 
 ## 1. Data Invariants
 1. **Strict Ownership**: Every document in `/trips/{tripId}`, `/bookings/{bookingId}`, and `/userPreferences/{userId}` belongs exclusively to its `ownerId` (`request.auth.uid`), and writes require `request.auth.token.email_verified == true`.

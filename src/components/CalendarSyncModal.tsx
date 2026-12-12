@@ -122,7 +122,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({
         let updatedCount = 0;
         for (const booking of pendingMutation.items) {
           const wasLinked = Boolean(booking.googleEventId);
-          const tripTitle = tripLookup[booking.tripId]?.title || 'Wayline Trip';
+          const tripTitle = tripLookup[booking.tripId]?.title || 'Trip';
           const eventId = await publishBookingToGoogleCalendar(token, booking, tripTitle);
           await onBookingLinkedEvent(booking.id, eventId);
           if (wasLinked) updatedCount += 1;
@@ -339,7 +339,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({
                     </ul>
                   ) : (
                     <p className="text-amber-800 dark:text-amber-300">
-                      This permanently removes the linked event from your Google Calendar while keeping the booking inside Wayline.
+                      This permanently removes the linked event from your Google Calendar while keeping the booking inside Trip Planner.
                     </p>
                   )}
                 </div>

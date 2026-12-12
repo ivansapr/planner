@@ -77,7 +77,7 @@ export async function publishBookingToGoogleCalendar(
     booking.provider ? `Provider: ${booking.provider}` : '',
     booking.confirmationCode ? `Confirmation: ${booking.confirmationCode}` : '',
     booking.notes ? `Notes: ${booking.notes}` : '',
-    'Synced from Wayline Trip Planner',
+    'Synced from Trip Planner',
   ].filter(Boolean);
 
   const body = {

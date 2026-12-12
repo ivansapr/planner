@@ -15,8 +15,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Wayline — Overlapping Trip Planner',
-          short_name: 'Wayline',
+          name: 'Trip Planner',
+          short_name: 'Trip Planner',
           description: 'Plan overlapping trips and resolve scheduling conflicts across Timeline, Map, and Calendar.',
           theme_color: '#0B0F17',
           background_color: '#0B0F17',
