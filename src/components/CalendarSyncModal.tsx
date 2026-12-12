@@ -12,6 +12,7 @@ import {
 import {
   deleteGoogleCalendarEvent,
   fetchGoogleCalendarEvents,
+  needsReconnect,
   publishBookingToGoogleCalendar,
 } from '../lib/googleCalendar';
 import { clearCalendarAccessToken, getCalendarAccessToken } from '../lib/firebase';
@@ -82,9 +83,13 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({
         `Imported ${events.length} upcoming Google Calendar event${events.length === 1 ? '' : 's'} onto your conflict overlay track.`
       );
     } catch (err) {
-      if (err instanceof Error && err.message === 'AUTH_EXPIRED') {
+      if (needsReconnect(err)) {
         clearCalendarAccessToken();
-        setErrorMsg('Your Google Calendar session expired. Please reconnect with Google below.');
+        setErrorMsg(
+          err instanceof Error && err.message !== 'AUTH_EXPIRED'
+            ? err.message
+            : 'Your Google Calendar session expired. Please reconnect with Google below.'
+        );
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'Unable to fetch Google Calendar events.');
       }
@@ -142,9 +147,13 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({
       setPendingMutation(null);
     } catch (err) {
       setPendingMutation(null);
-      if (err instanceof Error && err.message === 'AUTH_EXPIRED') {
+      if (needsReconnect(err)) {
         clearCalendarAccessToken();
-        setErrorMsg('Google Calendar session expired. Please reconnect with Google.');
+        setErrorMsg(
+          err instanceof Error && err.message !== 'AUTH_EXPIRED'
+            ? err.message
+            : 'Google Calendar session expired. Please reconnect with Google.'
+        );
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'Calendar update failed.');
       }

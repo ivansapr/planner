@@ -40,7 +40,7 @@ import {
   signInWithGoogleCalendar,
   signOutUser,
 } from './lib/firebase';
-import { fetchGoogleCalendarEvents } from './lib/googleCalendar';
+import { fetchGoogleCalendarEvents, needsReconnect } from './lib/googleCalendar';
 import {
   Booking,
   Conflict,
@@ -386,11 +386,17 @@ export default function App() {
   );
 
   // Google Sign-In + Calendar Access
+  const [calendarRange, setCalendarRange] = useState<{ start: number; end: number } | null>(null);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const handleGoogleSignIn = useCallback(async () => {
     setSigningIn(true);
     try {
       const res = await signInWithGoogleCalendar();
       setHasCalendarToken(Boolean(res.accessToken));
+      setCalendarError(
+        res.accessToken ? null : 'Signed in, but Google returned no calendar access. Try Connect again.'
+      );
       showToast(`Signed in as ${res.user.displayName || res.user.email}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign-in cancelled';
@@ -404,8 +410,6 @@ export default function App() {
 
   // Keep the signed-in user's Google Calendar events loaded for whatever the Calendar
   // panel and the Timeline are showing, so they appear without a manual import.
-  const [calendarRange, setCalendarRange] = useState<{ start: number; end: number } | null>(null);
-  const [calendarLoading, setCalendarLoading] = useState(false);
   const handleCalendarRangeChange = useCallback((start: Date, end: Date) => {
     setCalendarRange((prev) =>
       prev && prev.start === start.getTime() && prev.end === end.getTime()
@@ -436,16 +440,20 @@ export default function App() {
           new Date(from).toISOString(),
           new Date(to).toISOString()
         );
-        if (!cancelled) setExternalEvents(events);
+        if (!cancelled) {
+          setExternalEvents(events);
+          setCalendarError(null);
+        }
       } catch (err) {
         if (cancelled) return;
-        if (err instanceof Error && err.message === 'AUTH_EXPIRED') {
+        if (needsReconnect(err)) {
           clearCalendarAccessToken();
           setHasCalendarToken(false);
-          showToast('Google Calendar access expired. Reconnect from the Calendar panel.');
-        } else {
-          console.error('Google Calendar load failed', err);
         }
+        const msg = err instanceof Error ? err.message : String(err);
+        setCalendarError(
+          msg === 'AUTH_EXPIRED' ? 'Google Calendar access expired. Connect again to see your events.' : msg
+        );
       } finally {
         if (!cancelled) setCalendarLoading(false);
       }
@@ -810,6 +818,7 @@ export default function App() {
             calendarStatus={
               !user ? 'signedOut' : hasCalendarToken ? (calendarLoading ? 'loading' : 'connected') : 'needsAccess'
             }
+            calendarError={user ? calendarError : null}
             onConnectCalendar={() => void handleGoogleSignIn()}
             headerAction={headerAction}
           />
