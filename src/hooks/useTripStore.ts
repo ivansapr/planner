@@ -74,6 +74,15 @@ function loadLocalPreferences(): UserPreferences {
           Array.isArray(parsed.panelWidths) && parsed.panelWidths.length === 3
             ? (parsed.panelWidths as [number, number, number])
             : DEFAULT_PREFERENCES.panelWidths,
+        layout: parsed.layout === 'bottomTimeline' ? 'bottomTimeline' : 'columns',
+        collapsedPanels: {
+          ...DEFAULT_PREFERENCES.collapsedPanels,
+          ...(parsed.collapsedPanels ?? {}),
+        },
+        bottomTimelineHeight:
+          typeof parsed.bottomTimelineHeight === 'number'
+            ? Math.min(80, Math.max(15, parsed.bottomTimelineHeight))
+            : DEFAULT_PREFERENCES.bottomTimelineHeight,
       };
     }
   } catch {

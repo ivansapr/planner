@@ -54,6 +54,8 @@ interface TimelinePanelProps {
   showConflictsFocus: boolean;
   onToggleConflictsFocus: () => void;
   onSeedSample?: () => void;
+  /** Extra control rendered at the right end of the panel header (e.g. collapse button). */
+  headerAction?: React.ReactNode;
 }
 
 const MS_PER_HOUR = 3_600_000;
@@ -131,6 +133,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   showConflictsFocus,
   onToggleConflictsFocus,
   onSeedSample,
+  headerAction,
 }) => {
   const [zoom, setZoom] = useState<ZoomPreset>('balanced');
   const [viewMode, setViewMode] = useState<'tracks' | 'list'>('tracks');
@@ -366,6 +369,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
+          {headerAction}
         </div>
       </div>
 

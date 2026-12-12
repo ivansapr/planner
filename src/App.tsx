@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Calendar,
   Cloud,
+  Columns3,
   CloudOff,
   Download,
   Keyboard,
   LogOut,
   Moon,
+  PanelBottom,
   Plus,
   Search,
   Sun,
@@ -19,6 +21,7 @@ import { CalendarSyncModal } from './components/CalendarSyncModal';
 import { ExportModal } from './components/ExportModal';
 import { GoogleSignInButton, PWAInstallButton } from './components/GoogleSignInButton';
 import { MapPanel } from './components/MapPanel';
+import { CollapsedPanelBar, PanelCollapseButton } from './components/PanelChrome';
 import { RATE_LIMIT_EVENT } from './lib/osm';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { TimelinePanel } from './components/TimelinePanel';
@@ -36,6 +39,7 @@ import {
   Booking,
   Conflict,
   ExternalCalendarEvent,
+  PanelId,
   TRIP_COLOR_META,
   Trip,
 } from './types/trip';
@@ -399,16 +403,32 @@ export default function App() {
     showToast('Signed out · Switched to local preview');
   }, [setHasCalendarToken, showToast]);
 
-  // Toggle Column visibility (ensure at least 1 column stays visible)
+  // Toggle Column visibility (ensure at least 1 column stays visible).
+  // A collapsed panel is expanded first instead of being removed.
   const toggleColumn = useCallback(
     (col: 'showTimeline' | 'showMap' | 'showCalendar') => {
+      const panel: PanelId = col === 'showTimeline' ? 'timeline' : col === 'showMap' ? 'map' : 'calendar';
       updatePreferences((prev) => {
+        if (prev[col] && prev.collapsedPanels[panel]) {
+          return { ...prev, collapsedPanels: { ...prev.collapsedPanels, [panel]: false } };
+        }
         const next = { ...prev, [col]: !prev[col] };
         if (!next.showTimeline && !next.showMap && !next.showCalendar) {
           return prev;
         }
         return next;
       });
+    },
+    [updatePreferences]
+  );
+
+  // Collapse / expand a panel. Collapsed panels stay mounted (state, map view and scroll are kept).
+  const setPanelCollapsed = useCallback(
+    (panel: PanelId, collapsed: boolean) => {
+      updatePreferences((prev) => ({
+        ...prev,
+        collapsedPanels: { ...prev.collapsedPanels, [panel]: collapsed },
+      }));
     },
     [updatePreferences]
   );
@@ -497,28 +517,20 @@ export default function App() {
 
   // Resizable Panels Pointer Dragging
   const visibleColumns = useMemo(() => {
-    const cols: Array<'timeline' | 'map' | 'calendar'> = [];
+    const cols: PanelId[] = [];
     if (preferences.showTimeline) cols.push('timeline');
     if (preferences.showMap) cols.push('map');
     if (preferences.showCalendar) cols.push('calendar');
     return cols;
   }, [preferences.showTimeline, preferences.showMap, preferences.showCalendar]);
 
-  const normalizedWidths = useMemo(() => {
-    const raw: Record<'timeline' | 'map' | 'calendar', number> = {
-      timeline: preferences.showTimeline ? preferences.panelWidths[0] : 0,
-      map: preferences.showMap ? preferences.panelWidths[1] : 0,
-      calendar: preferences.showCalendar ? preferences.panelWidths[2] : 0,
-    };
-    const sum = raw.timeline + raw.map + raw.calendar || 100;
-    return {
-      timeline: (raw.timeline / sum) * 100,
-      map: (raw.map / sum) * 100,
-      calendar: (raw.calendar / sum) * 100,
-    };
-  }, [preferences.panelWidths, preferences.showTimeline, preferences.showMap, preferences.showCalendar]);
+  const isCollapsed = (col: PanelId) => Boolean(preferences.collapsedPanels[col]);
+  const expandedVisibleCount = visibleColumns.filter((c) => !isCollapsed(c)).length;
+  const layout = preferences.layout;
 
-  const startResize = (leftCol: 'timeline' | 'map', rightCol: 'map' | 'calendar') => (
+  const PANEL_INDEX = { timeline: 0, map: 1, calendar: 2 } as const;
+
+  const startResize = (leftCol: PanelId, rightCol: PanelId, rowCols: PanelId[]) => (
     e: React.PointerEvent
   ) => {
     e.preventDefault();
@@ -528,16 +540,20 @@ export default function App() {
     if (totalPx <= 0) return;
 
     const startX = e.clientX;
-    const colIndex = { timeline: 0, map: 1, calendar: 2 } as const;
-    const idxL = colIndex[leftCol];
-    const idxR = colIndex[rightCol];
+    const idxL = PANEL_INDEX[leftCol];
+    const idxR = PANEL_INDEX[rightCol];
     const origWidths = [...preferences.panelWidths] as [number, number, number];
+    // Panel widths are flex-grow weights of the expanded panels in this row.
+    const rowWeight =
+      rowCols
+        .filter((c) => !isCollapsed(c))
+        .reduce((sum, c) => sum + origWidths[PANEL_INDEX[c]], 0) || 100;
 
     const onMove = (moveEvent: PointerEvent) => {
-      const dxPct = ((moveEvent.clientX - startX) / totalPx) * 100;
+      const dx = ((moveEvent.clientX - startX) / totalPx) * rowWeight;
       const combined = origWidths[idxL] + origWidths[idxR];
-      const minW = 18;
-      const nextL = Math.max(minW, Math.min(combined - minW, origWidths[idxL] + dxPct));
+      const minW = Math.min(18, combined / 3);
+      const nextL = Math.max(minW, Math.min(combined - minW, origWidths[idxL] + dx));
       const nextR = combined - nextL;
       const updated = [...origWidths] as [number, number, number];
       updated[idxL] = Math.round(nextL * 10) / 10;
@@ -554,9 +570,230 @@ export default function App() {
     window.addEventListener('pointerup', onUp);
   };
 
+  // Drag the divider above the bottom-docked timeline to change its height
+  const startResizeTimelineHeight = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const container = workspaceRef.current;
+    if (!container) return;
+    const totalPx = container.getBoundingClientRect().height;
+    if (totalPx <= 0) return;
+    const startY = e.clientY;
+    const orig = preferences.bottomTimelineHeight;
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const dyPct = ((moveEvent.clientY - startY) / totalPx) * 100;
+      const next = Math.max(15, Math.min(80, orig - dyPct));
+      updatePreferences((p) => ({ ...p, bottomTimelineHeight: Math.round(next * 10) / 10 }));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const resetPanelWidths = () => {
     updatePreferences((p) => ({ ...p, panelWidths: [38, 30, 32] }));
   };
+
+  const PANEL_LABEL: Record<PanelId, string> = {
+    timeline: 'Timeline',
+    map: 'Map',
+    calendar: 'Calendar',
+  };
+
+  const panelSummary = (col: PanelId): string | undefined => {
+    if (col === 'timeline') {
+      return conflicts.length > 0
+        ? `${filteredBookings.length} bookings · ${conflicts.length} ${conflicts.length === 1 ? 'conflict' : 'conflicts'}`
+        : `${filteredBookings.length} bookings`;
+    }
+    if (col === 'calendar') {
+      return selectedDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    }
+    return undefined;
+  };
+
+  const renderPanel = (col: PanelId) => {
+    const headerAction = (
+      <PanelCollapseButton
+        label={PANEL_LABEL[col]}
+        direction={layout === 'bottomTimeline' && col === 'timeline' ? 'down' : 'left'}
+        disabled={expandedVisibleCount <= 1}
+        onClick={() => setPanelCollapsed(col, true)}
+      />
+    );
+    if (col === 'timeline') {
+      return (
+        <TimelinePanel
+            trips={trips}
+            bookings={filteredBookings}
+            externalEvents={externalEvents}
+            conflicts={conflicts}
+            windowStart={windowStart}
+            onShiftWindow={(days) =>
+              setWindowStart((prev) => new Date(prev.getTime() + days * MS_PER_DAY))
+            }
+            onJumpToday={() => {
+              if (bookings.length > 0) {
+                const earliest = Math.min(...bookings.map((b) => Date.parse(b.startTime)));
+                if (!Number.isNaN(earliest)) {
+                  const d = startOfDay(new Date(earliest));
+                  setWindowStart(d);
+                  setSelectedDate(d);
+                  return;
+                }
+              }
+              const today = startOfDay(new Date());
+              setWindowStart(today);
+              setSelectedDate(today);
+            }}
+            selectedBookingId={selectedBookingId}
+            hoveredBookingId={hoveredBookingId}
+            onSelectBooking={handleSelectBooking}
+            onHoverBooking={setHoveredBookingId}
+            onEditBooking={(b) => setBookingModal({ open: true, booking: b })}
+            onCreateBooking={(tId, startIso) =>
+              setBookingModal({
+                open: true,
+                booking: null,
+                defaultTripId: tId,
+                defaultStartIso: startIso,
+              })
+            }
+            onToggleTripVisibility={(tripId) => {
+              const t = trips.find((x) => x.id === tripId);
+              if (t) void updateTrip(tripId, { visible: !t.visible });
+            }}
+            onEditTrip={(t) => setTripModal({ open: true, trip: t })}
+            onRescheduleBooking={(id, s, e, nextTrip) =>
+              void handleRescheduleBooking(id, s, e, nextTrip)
+            }
+            onResolveShiftBooking={(c) => void handleResolveShiftBooking(c)}
+            onResolveShiftTrip={(c) => void handleResolveShiftTrip(c)}
+            onResolveSplit={(c) => void handleResolveSplit(c)}
+            showConflictsFocus={showConflictsFocus}
+            onToggleConflictsFocus={() => setShowConflictsFocus((v) => !v)}
+            onSeedSample={() => void seedSampleTrips()}
+            headerAction={headerAction}
+          />
+      );
+    }
+    if (col === 'map') {
+      return (
+        <MapPanel
+            trips={trips}
+            bookings={filteredBookings}
+            conflicts={conflicts}
+            theme={preferences.theme}
+            isOnline={isOnline}
+            selectedBookingId={selectedBookingId}
+            hoveredBookingId={hoveredBookingId}
+            onSelectBooking={handleSelectBooking}
+            onHoverBooking={setHoveredBookingId}
+            onEditBooking={(b) => setBookingModal({ open: true, booking: b })}
+            onHydrateBookingPlaces={handleHydrateBookingPlaces}
+            headerAction={headerAction}
+          />
+      );
+    }
+    return (
+      <CalendarPanel
+            trips={trips}
+            bookings={filteredBookings}
+            externalEvents={externalEvents}
+            conflicts={conflicts}
+            selectedDate={selectedDate}
+            onSelectDate={(d) => {
+              setSelectedDate(d);
+              const wStart = windowStart.getTime();
+              const wEnd = wStart + 7 * MS_PER_DAY;
+              if (d.getTime() < wStart || d.getTime() >= wEnd) {
+                setWindowStart(new Date(d.getTime() - MS_PER_DAY));
+              }
+            }}
+            selectedBookingId={selectedBookingId}
+            hoveredBookingId={hoveredBookingId}
+            onSelectBooking={handleSelectBooking}
+            onHoverBooking={setHoveredBookingId}
+            onEditBooking={(b) => setBookingModal({ open: true, booking: b })}
+            onCreateBookingOnDate={(day) => {
+              const start = new Date(
+                day.getFullYear(),
+                day.getMonth(),
+                day.getDate(),
+                10,
+                0,
+                0,
+                0
+              );
+              setBookingModal({
+                open: true,
+                booking: null,
+                defaultStartIso: start.toISOString(),
+              });
+            }}
+            onDropBookingOnDate={(id, day) => void handleDropBookingOnDate(id, day)}
+            headerAction={headerAction}
+          />
+    );
+  };
+
+  // A row of side-by-side panels. Collapsed panels shrink to a slim bar but stay mounted.
+  const renderPanelRow = (rowCols: PanelId[], barOrientation: 'vertical' | 'horizontal') => {
+    const rowWeight =
+      rowCols
+        .filter((c) => !isCollapsed(c))
+        .reduce((sum, c) => sum + preferences.panelWidths[PANEL_INDEX[c]], 0) || 100;
+    return rowCols.map((col, idx) => {
+      const collapsed = isCollapsed(col);
+      const nextCol = rowCols[idx + 1];
+      const showSplitter = nextCol && !collapsed && !isCollapsed(nextCol);
+      const weight = preferences.panelWidths[PANEL_INDEX[col]];
+      return (
+        <React.Fragment key={col}>
+          {collapsed && (
+            <CollapsedPanelBar
+              label={PANEL_LABEL[col]}
+              summary={panelSummary(col)}
+              orientation={barOrientation}
+              onExpand={() => setPanelCollapsed(col, false)}
+            />
+          )}
+          <div
+            style={collapsed ? undefined : { flex: `${(weight / rowWeight) * 100} 1 0%` }}
+            className={
+              collapsed
+                ? 'hidden'
+                : 'min-h-[420px] lg:min-h-0 lg:h-full min-w-0 flex flex-col'
+            }
+          >
+            {renderPanel(col)}
+          </div>
+
+          {/* Resizable Column Splitter (Desktop) */}
+          {showSplitter && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={`Resize ${col} and ${nextCol} panels`}
+              title="Drag to resize · Double-click to reset widths"
+              onPointerDown={startResize(col, nextCol, rowCols)}
+              onDoubleClick={resetPanelWidths}
+              className="hidden lg:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-blue-500/20 active:bg-blue-500/35 transition-colors group"
+            >
+              <div className="w-px h-8 bg-slate-300 dark:bg-slate-700 group-hover:bg-blue-500 transition-colors" />
+            </div>
+          )}
+        </React.Fragment>
+      );
+    });
+  };
+
+  const topCols = visibleColumns.filter((c) => c !== 'timeline');
+  const topExpanded = topCols.some((c) => !isCollapsed(c));
+  const timelineCollapsed = isCollapsed('timeline');
 
   const workspaceShell = (
     <div className="h-screen flex flex-col bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 overflow-hidden">
@@ -622,7 +859,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              if (!preferences.showTimeline) toggleColumn('showTimeline');
+              if (!preferences.showTimeline || preferences.collapsedPanels.timeline) {
+                toggleColumn('showTimeline');
+              }
               setShowConflictsFocus((v) => !v);
             }}
             className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
@@ -714,6 +953,36 @@ export default function App() {
 
         {/* Right: Sync, Calendar, Export, Shortcuts, Theme, Auth */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* Layout switcher: side-by-side columns or timeline docked at the bottom */}
+          <div
+            role="group"
+            aria-label="Workspace layout"
+            className="hidden lg:flex items-center gap-0.5 p-0.5 rounded-md bg-slate-200/60 dark:bg-slate-800/80 mr-1"
+          >
+            {(
+              [
+                { id: 'columns', label: 'Columns layout', Icon: Columns3 },
+                { id: 'bottomTimeline', label: 'Timeline at the bottom', Icon: PanelBottom },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => updatePreferences((p) => ({ ...p, layout: id }))}
+                aria-label={label}
+                aria-pressed={layout === id}
+                title={label}
+                className={`p-1 rounded transition-colors ${
+                  layout === id
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => setCalendarSyncOpen(true)}
@@ -812,152 +1081,72 @@ export default function App() {
         </div>
       </div>
 
-      {/* Main Resizable 3-Column Workspace */}
-      <main
-        ref={workspaceRef}
-        className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden"
-      >
-        {visibleColumns.map((col, idx) => {
-          const widthPct = normalizedWidths[col];
-          const nextCol = visibleColumns[idx + 1];
-          return (
-            <React.Fragment key={col}>
-              <div
-                style={{ flexBasis: `${widthPct}%` }}
-                className="min-h-[420px] lg:min-h-0 lg:h-full min-w-0 flex-1 lg:flex-none flex flex-col"
-              >
-                {col === 'timeline' && (
-                  <TimelinePanel
-                    trips={trips}
-                    bookings={filteredBookings}
-                    externalEvents={externalEvents}
-                    conflicts={conflicts}
-                    windowStart={windowStart}
-                    onShiftWindow={(days) =>
-                      setWindowStart((prev) => new Date(prev.getTime() + days * MS_PER_DAY))
-                    }
-                    onJumpToday={() => {
-                      if (bookings.length > 0) {
-                        const earliest = Math.min(...bookings.map((b) => Date.parse(b.startTime)));
-                        if (!Number.isNaN(earliest)) {
-                          const d = startOfDay(new Date(earliest));
-                          setWindowStart(d);
-                          setSelectedDate(d);
-                          return;
-                        }
-                      }
-                      const today = startOfDay(new Date());
-                      setWindowStart(today);
-                      setSelectedDate(today);
-                    }}
-                    selectedBookingId={selectedBookingId}
-                    hoveredBookingId={hoveredBookingId}
-                    onSelectBooking={handleSelectBooking}
-                    onHoverBooking={setHoveredBookingId}
-                    onEditBooking={(b) => setBookingModal({ open: true, booking: b })}
-                    onCreateBooking={(tId, startIso) =>
-                      setBookingModal({
-                        open: true,
-                        booking: null,
-                        defaultTripId: tId,
-                        defaultStartIso: startIso,
-                      })
-                    }
-                    onToggleTripVisibility={(tripId) => {
-                      const t = trips.find((x) => x.id === tripId);
-                      if (t) void updateTrip(tripId, { visible: !t.visible });
-                    }}
-                    onEditTrip={(t) => setTripModal({ open: true, trip: t })}
-                    onRescheduleBooking={(id, s, e, nextTrip) =>
-                      void handleRescheduleBooking(id, s, e, nextTrip)
-                    }
-                    onResolveShiftBooking={(c) => void handleResolveShiftBooking(c)}
-                    onResolveShiftTrip={(c) => void handleResolveShiftTrip(c)}
-                    onResolveSplit={(c) => void handleResolveSplit(c)}
-                    showConflictsFocus={showConflictsFocus}
-                    onToggleConflictsFocus={() => setShowConflictsFocus((v) => !v)}
-                    onSeedSample={() => void seedSampleTrips()}
-                  />
-                )}
+      {layout === 'columns' ? (
+        /* Main Resizable 3-Column Workspace */
+        <main
+          ref={workspaceRef}
+          className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden"
+        >
+          {renderPanelRow(visibleColumns, 'vertical')}
+        </main>
+      ) : (
+        /* Bottom-docked Timeline Workspace: map & calendar on top, wide horizontal timeline below */
+        <main
+          ref={workspaceRef}
+          className="flex-1 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden"
+        >
+          {topCols.length > 0 && (
+            <div
+              className={
+                topExpanded || !preferences.showTimeline || timelineCollapsed
+                  ? 'flex-1 min-h-0 flex flex-col lg:flex-row'
+                  : 'shrink-0 flex flex-col'
+              }
+            >
+              {renderPanelRow(topCols, topExpanded ? 'vertical' : 'horizontal')}
+            </div>
+          )}
 
-                {col === 'map' && (
-                  <MapPanel
-                    trips={trips}
-                    bookings={filteredBookings}
-                    conflicts={conflicts}
-                    theme={preferences.theme}
-                    isOnline={isOnline}
-                    selectedBookingId={selectedBookingId}
-                    hoveredBookingId={hoveredBookingId}
-                    onSelectBooking={handleSelectBooking}
-                    onHoverBooking={setHoveredBookingId}
-                    onEditBooking={(b) => setBookingModal({ open: true, booking: b })}
-                    onHydrateBookingPlaces={handleHydrateBookingPlaces}
-                  />
-                )}
+          {preferences.showTimeline && topCols.length > 0 && topExpanded && !timelineCollapsed && (
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize timeline height"
+              title="Drag to resize · Double-click to reset height"
+              onPointerDown={startResizeTimelineHeight}
+              onDoubleClick={() => updatePreferences((p) => ({ ...p, bottomTimelineHeight: 40 }))}
+              className="hidden lg:flex h-1.5 shrink-0 cursor-row-resize items-center justify-center border-t border-slate-200 dark:border-slate-800 bg-transparent hover:bg-blue-500/20 active:bg-blue-500/35 transition-colors group"
+            >
+              <div className="h-px w-8 bg-slate-300 dark:bg-slate-700 group-hover:bg-blue-500 transition-colors" />
+            </div>
+          )}
 
-                {col === 'calendar' && (
-                  <CalendarPanel
-                    trips={trips}
-                    bookings={filteredBookings}
-                    externalEvents={externalEvents}
-                    conflicts={conflicts}
-                    selectedDate={selectedDate}
-                    onSelectDate={(d) => {
-                      setSelectedDate(d);
-                      const wStart = windowStart.getTime();
-                      const wEnd = wStart + 7 * MS_PER_DAY;
-                      if (d.getTime() < wStart || d.getTime() >= wEnd) {
-                        setWindowStart(new Date(d.getTime() - MS_PER_DAY));
-                      }
-                    }}
-                    selectedBookingId={selectedBookingId}
-                    hoveredBookingId={hoveredBookingId}
-                    onSelectBooking={handleSelectBooking}
-                    onHoverBooking={setHoveredBookingId}
-                    onEditBooking={(b) => setBookingModal({ open: true, booking: b })}
-                    onCreateBookingOnDate={(day) => {
-                      const start = new Date(
-                        day.getFullYear(),
-                        day.getMonth(),
-                        day.getDate(),
-                        10,
-                        0,
-                        0,
-                        0
-                      );
-                      setBookingModal({
-                        open: true,
-                        booking: null,
-                        defaultStartIso: start.toISOString(),
-                      });
-                    }}
-                    onDropBookingOnDate={(id, day) => void handleDropBookingOnDate(id, day)}
-                  />
-                )}
-              </div>
-
-              {/* Resizable Column Splitter (Desktop) */}
-              {nextCol && (
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label={`Resize ${col} and ${nextCol} panels`}
-                  title="Drag to resize · Double-click to reset widths"
-                  onPointerDown={startResize(
-                    col as 'timeline' | 'map',
-                    nextCol as 'map' | 'calendar'
-                  )}
-                  onDoubleClick={resetPanelWidths}
-                  className="hidden lg:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-blue-500/20 active:bg-blue-500/35 transition-colors group"
-                >
-                  <div className="w-px h-8 bg-slate-300 dark:bg-slate-700 group-hover:bg-blue-500 transition-colors" />
-                </div>
+          {preferences.showTimeline && (
+            <>
+              {timelineCollapsed && (
+                <CollapsedPanelBar
+                  label={PANEL_LABEL.timeline}
+                  summary={panelSummary('timeline')}
+                  orientation="horizontal"
+                  onExpand={() => setPanelCollapsed('timeline', false)}
+                />
               )}
-            </React.Fragment>
-          );
-        })}
-      </main>
+              <div
+                style={{ '--tl-h': `${preferences.bottomTimelineHeight}%` } as React.CSSProperties}
+                className={
+                  timelineCollapsed
+                    ? 'hidden'
+                    : topCols.length > 0 && topExpanded
+                      ? 'min-h-[420px] lg:min-h-0 lg:h-(--tl-h) shrink-0 min-w-0 flex flex-col'
+                      : 'min-h-[420px] lg:min-h-0 flex-1 min-w-0 flex flex-col'
+                }
+              >
+                {renderPanel('timeline')}
+              </div>
+            </>
+          )}
+        </main>
+      )}
 
       {/* Modals & Slide-Over Drawers */}
       {bookingModal.open && (

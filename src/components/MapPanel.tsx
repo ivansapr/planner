@@ -46,6 +46,8 @@ interface MapPanelProps {
     bookingId: string,
     patch: Partial<Booking>
   ) => void;
+  /** Extra control rendered at the right end of the panel header (e.g. collapse button). */
+  headerAction?: React.ReactNode;
 }
 
 function BookingGlyph({ type }: { type: BookingType }) {
@@ -347,6 +349,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
   onHoverBooking,
   onEditBooking,
   onHydrateBookingPlaces,
+  headerAction,
 }) => {
   const [fitTrigger, setFitTrigger] = useState(0);
   const [activeInfoId, setActiveInfoId] = useState<string | null>(null);
@@ -507,6 +510,7 @@ export const MapPanel: React.FC<MapPanelProps> = ({
             <Maximize2 className="w-3 h-3" />
             Fit routes
           </button>
+          {headerAction}
         </div>
       </div>
 
