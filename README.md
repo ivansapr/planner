@@ -1,12 +1,12 @@
 # Trip Planner
 
-A React + Vite single-page app (PWA) for planning overlapping trips across a Timeline, Map and Calendar. Data and sign-in go through Firebase (config from `VITE_FIREBASE_*` build variables, falling back to `firebase-applet-config.json`); maps use the Google Maps JS API.
+A React + Vite single-page app (PWA) for planning overlapping trips across a Timeline, Map and Calendar. Data and sign-in go through Firebase (config from `VITE_FIREBASE_*` build variables, falling back to `firebase-applet-config.json`); the map uses OpenStreetMap: Leaflet with OSM tiles, [Photon](https://photon.komoot.io) for place search and the public [OSRM](https://project-osrm.org) server for driving routes. None of these need an API key.
 
 ## Local development
 
 ```bash
 bun install
-cp .env.example .env   # fill in VITE_GOOGLE_MAPS_API_KEY
+cp .env.example .env   # optional: only Firebase overrides
 bun run dev            # http://localhost:3000
 ```
 
@@ -15,13 +15,13 @@ bun run dev            # http://localhost:3000
 The production image is multi-stage: Bun builds the static bundle, then nginx serves `dist/` with an SPA fallback, cache headers suited to the service worker, and a `/healthz` endpoint used by the Docker `HEALTHCHECK`.
 
 ```bash
-docker build --build-arg VITE_GOOGLE_MAPS_API_KEY=your-key -t trip-planner .
+docker build -t trip-planner .
 docker run -p 8080:80 trip-planner
 # or
-VITE_GOOGLE_MAPS_API_KEY=your-key docker compose up --build
+docker compose up --build
 ```
 
-There is no backend or database container: the app is static and talks to Firebase and Google APIs from the browser.
+There is no backend or database container: the app is static and talks to Firebase and the OpenStreetMap services from the browser. The public OSM tile, Photon and OSRM servers are free but rate-limited and meant for light use, which suits a personal planner; for heavy traffic, point `src/lib/osm.ts` at your own or a paid provider.
 
 ## Deploying on Coolify
 
@@ -31,7 +31,6 @@ There is no backend or database container: the app is static and talks to Fireba
 4. **Environment Variables:**
    | Name | Required | Notes |
    | --- | --- | --- |
-   | `VITE_GOOGLE_MAPS_API_KEY` | yes | Tick **Build Variable**. It is baked in at build time, so redeploy after changing it. |
    | `VITE_FIREBASE_PROJECT_ID` | yes* | Setting it switches the app to the `VITE_FIREBASE_*` values below; left empty, `firebase-applet-config.json` is used. |
    | `VITE_FIREBASE_API_KEY` | yes* | |
    | `VITE_FIREBASE_APP_ID` | yes* | |

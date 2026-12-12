@@ -6,7 +6,7 @@ import { Booking, Trip } from '../types/trip';
  * and one-click Shift / Split actions.
  *
  * Location coordinates intentionally start as null and are resolved live via the
- * Google Maps Platform Places API (New) when the map initializes.
+ * OpenStreetMap place search (Photon) when the map initializes.
  */
 export function createSampleWorkspace(ownerId = 'local-preview'): {
   trips: Trip[];

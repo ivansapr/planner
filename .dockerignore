@@ -14,4 +14,3 @@ Dockerfile
 docker-compose*.yml
 README.md
 security_spec.md
-.gmp_cache

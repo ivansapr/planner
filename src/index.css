@@ -73,3 +73,20 @@
   height: 16px;
   flex-shrink: 0;
 }
+
+/* Leaflet / OpenStreetMap */
+.trip-marker {
+  background: transparent;
+  border: none;
+}
+/* Dark theme: invert the light OSM tiles instead of using a third-party dark tile server. */
+.map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+.map-dark .leaflet-container,
+.leaflet-container.map-dark {
+  background: #0b0f17;
+}
+.leaflet-container {
+  font-family: inherit;
+}
