@@ -85,6 +85,7 @@ interface GCalApiEvent {
   id?: string;
   summary?: string;
   location?: string;
+  description?: string;
   htmlLink?: string;
   status?: string;
   start?: { dateTime?: string; date?: string };
@@ -144,6 +145,13 @@ export async function fetchGoogleCalendarEvents(
         startTime: startIso,
         endTime: endIso,
         location: ev.location || '',
+        // Descriptions can be long HTML from confirmation emails; keep plain text, capped.
+        description: (ev.description || '')
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<[^>]+>/g, '')
+          .replace(/&nbsp;/g, ' ')
+          .replace(/&amp;/g, '&')
+          .slice(0, 2000),
         htmlLink: ev.htmlLink,
         allDay: !ev.start?.dateTime,
       };

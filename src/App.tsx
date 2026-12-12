@@ -41,6 +41,7 @@ import {
   signOutUser,
 } from './lib/firebase';
 import { fetchGoogleCalendarEvents, needsReconnect } from './lib/googleCalendar';
+import { BookingPrefill, eventToBookingPrefill, suggestTripId } from './lib/eventToBooking';
 import {
   Booking,
   Conflict,
@@ -79,7 +80,12 @@ export default function App() {
   } = store;
 
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
-  const [externalEvents, setExternalEvents] = useState<ExternalCalendarEvent[]>([]);
+  const [allExternalEvents, setExternalEvents] = useState<ExternalCalendarEvent[]>([]);
+  // Calendar events that already became (or came from) a booking are shown as the booking only.
+  const externalEvents = useMemo(() => {
+    const linked = new Set(bookings.map((b) => b.googleEventId).filter(Boolean));
+    return linked.size ? allExternalEvents.filter((ev) => !linked.has(ev.id)) : allExternalEvents;
+  }, [allExternalEvents, bookings]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [hoveredBookingId, setHoveredBookingId] = useState<string | null>(null);
@@ -106,6 +112,7 @@ export default function App() {
     booking: Booking | null;
     defaultTripId?: string;
     defaultStartIso?: string;
+    prefill?: BookingPrefill;
   }>({ open: false, booking: null });
   const [tripModal, setTripModal] = useState<{ open: boolean; trip: Trip | null }>({
     open: false,
@@ -815,6 +822,18 @@ export default function App() {
             }}
             onDropBookingOnDate={(id, day) => void handleDropBookingOnDate(id, day)}
             onVisibleRangeChange={handleCalendarRangeChange}
+            onAddEventToTrip={(ev) => {
+              if (trips.length === 0) {
+                showToast('Create a trip first, then add the event to it.');
+                setTripModal({ open: true, trip: null });
+                return;
+              }
+              setBookingModal({
+                open: true,
+                booking: null,
+                prefill: eventToBookingPrefill(ev, suggestTripId(ev, trips, bookings)),
+              });
+            }}
             calendarStatus={
               !user ? 'signedOut' : hasCalendarToken ? (calendarLoading ? 'loading' : 'connected') : 'needsAccess'
             }
@@ -1240,6 +1259,7 @@ export default function App() {
           initialBooking={bookingModal.booking}
           defaultTripId={bookingModal.defaultTripId}
           defaultStartIso={bookingModal.defaultStartIso}
+          prefill={bookingModal.prefill}
           onSave={async (data, existingId) => {
             if (existingId) {
               await updateBooking(existingId, data);
