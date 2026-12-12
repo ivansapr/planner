@@ -33,7 +33,10 @@ RUN bun run build
 # ---------- Runtime stage: serve dist/ with nginx ----------
 FROM nginx:1.27-alpine AS runtime
 
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+# Rendered by the image's entrypoint into /etc/nginx/conf.d/default.conf. Only defined
+# env vars are substituted, so nginx's own $variables are left alone.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY docker/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
