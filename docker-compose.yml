@@ -1,0 +1,11 @@
+# Optional: run the production image locally with `docker compose up --build`.
+# Coolify can deploy with the plain Dockerfile build pack; this file is not required.
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_GOOGLE_MAPS_API_KEY: ${VITE_GOOGLE_MAPS_API_KEY:-}
+    ports:
+      - "8080:80"
+    restart: unless-stopped
