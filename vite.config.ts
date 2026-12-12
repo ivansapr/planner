@@ -46,6 +46,9 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          // /__/ is the Firebase Auth handler proxied by nginx; the SPA fallback must
+          // never answer it, or the sign-in popup would load the app instead.
+          navigateFallbackDenylist: [/^\/__\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
