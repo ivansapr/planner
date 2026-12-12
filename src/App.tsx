@@ -592,7 +592,7 @@ export default function App() {
       <header className="h-14 px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex items-center justify-between gap-8 shrink-0">
         {/* Zone 1: Single-element brand wordmark */}
         <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
-          Wayline
+          Trip Planner
         </span>
 
         {/* Zone 2: Clean single-line navigation links */}

@@ -86,7 +86,7 @@ export const PWAInstallButton: React.FC = () => {
               className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3 shadow-xl"
             >
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Install Wayline on iPhone / iPad
+                Install Trip Planner on iPhone / iPad
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 1. Tap the <strong>Share</strong> button in Safari.<br />

@@ -1,4 +1,4 @@
-# Wayline: Overlapping Trip Planner
+# Trip Planner
 
 A React + Vite single-page app (PWA) for planning overlapping trips across a Timeline, Map and Calendar. Data and sign-in go through Firebase (config from `VITE_FIREBASE_*` build variables, falling back to `firebase-applet-config.json`); maps use the Google Maps JS API.
 
@@ -15,8 +15,8 @@ bun run dev            # http://localhost:3000
 The production image is multi-stage: Bun builds the static bundle, then nginx serves `dist/` with an SPA fallback, cache headers suited to the service worker, and a `/healthz` endpoint used by the Docker `HEALTHCHECK`.
 
 ```bash
-docker build --build-arg VITE_GOOGLE_MAPS_API_KEY=your-key -t wayline .
-docker run -p 8080:80 wayline
+docker build --build-arg VITE_GOOGLE_MAPS_API_KEY=your-key -t trip-planner .
+docker run -p 8080:80 trip-planner
 # or
 VITE_GOOGLE_MAPS_API_KEY=your-key docker compose up --build
 ```
