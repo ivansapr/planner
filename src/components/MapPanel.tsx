@@ -29,7 +29,7 @@ import {
   TRIP_COLOR_META,
   Trip,
 } from '../types/trip';
-import { OSM_ATTRIBUTION, OSM_TILE_URL, PlaceResult, fetchDrivingRoute, greatCirclePath, searchPlaces } from '../lib/osm';
+import { OSM_ATTRIBUTION, OSM_TILE_URL, PlaceResult, fetchDrivingRoute, fetchRailRoute, flightArcPath, searchPlaces } from '../lib/osm';
 
 interface MapPanelProps {
   trips: Trip[];
@@ -93,9 +93,10 @@ function markerIcon(
 type LatLngPoint = { lat: number; lng: number };
 
 /**
- * Draws car legs along OSRM driving routes, flights as dashed great-circle arcs,
- * and train legs as straight lines (the free OSM stack has no public transit routing).
- * Each route is fetched once per origin/destination pair and never auto-retried.
+ * Draws car legs along OSRM driving routes, train legs along OSM rail tracks
+ * (BRouter `rail` profile) and flights as dashed curved arcs. Each route is fetched
+ * once per origin/destination pair, one request at a time, and never auto-retried;
+ * if routing fails the leg falls back to a straight line.
  */
 const TripRoutesLayer: React.FC<{
   legs: Array<{
@@ -110,9 +111,9 @@ const TripRoutesLayer: React.FC<{
   const routeSig = (b: Booking) =>
     `${b.originLat},${b.originLng}->${b.destinationLat},${b.destinationLng}`;
 
-  const carKey = legs
-    .filter((l) => l.booking.type === 'car')
-    .map((l) => routeSig(l.booking))
+  const groundKey = legs
+    .filter((l) => l.booking.type === 'car' || l.booking.type === 'train')
+    .map((l) => `${l.booking.type}:${routeSig(l.booking)}`)
     .join('|');
 
   useEffect(() => {
@@ -120,16 +121,18 @@ const TripRoutesLayer: React.FC<{
     const run = async () => {
       for (const { booking } of legs) {
         if (cancelled) return;
-        if (booking.type !== 'car') continue;
-        const sig = routeSig(booking);
+        if (booking.type !== 'car' && booking.type !== 'train') continue;
+        const sig = `${booking.type}:${routeSig(booking)}`;
         if (sig in roadPaths || inFlightRef.current[sig]) continue;
         inFlightRef.current[sig] = true;
         let path: LatLngPoint[] | null = null;
         try {
-          path = await fetchDrivingRoute(
-            { lat: booking.originLat!, lng: booking.originLng! },
-            { lat: booking.destinationLat!, lng: booking.destinationLng! }
-          );
+          const from = { lat: booking.originLat!, lng: booking.originLng! };
+          const to = { lat: booking.destinationLat!, lng: booking.destinationLng! };
+          path =
+            booking.type === 'train'
+              ? await fetchRailRoute(from, to)
+              : await fetchDrivingRoute(from, to);
         } catch {
           path = null; // fall back to a straight line
         }
@@ -142,7 +145,7 @@ const TripRoutesLayer: React.FC<{
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [carKey]);
+  }, [groundKey]);
 
   return (
     <>
@@ -153,7 +156,7 @@ const TripRoutesLayer: React.FC<{
           return (
             <Polyline
               key={`${booking.id}-${isEmphasized ? 1 : 0}`}
-              positions={greatCirclePath(origin, dest)}
+              positions={flightArcPath(origin, dest)}
               pathOptions={{
                 color: colorHex,
                 weight: isEmphasized ? 3.5 : 2.5,
@@ -164,7 +167,7 @@ const TripRoutesLayer: React.FC<{
             />
           );
         }
-        const road = booking.type === 'car' ? roadPaths[routeSig(booking)] : null;
+        const road = roadPaths[`${booking.type}:${routeSig(booking)}`] ?? null;
         return (
           <Polyline
             key={`${booking.id}-${isEmphasized ? 1 : 0}-${road ? 'road' : 'direct'}`}

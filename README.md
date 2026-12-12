@@ -1,6 +1,6 @@
 # Trip Planner
 
-A React + Vite single-page app (PWA) for planning overlapping trips across a Timeline, Map and Calendar. Data and sign-in go through Firebase (config from `VITE_FIREBASE_*` build variables, falling back to `firebase-applet-config.json`); the map uses OpenStreetMap: Leaflet with OSM tiles, [Photon](https://photon.komoot.io) for place search and the public [OSRM](https://project-osrm.org) server for driving routes. None of these need an API key.
+A React + Vite single-page app (PWA) for planning overlapping trips across a Timeline, Map and Calendar. Data and sign-in go through Firebase (config from `VITE_FIREBASE_*` build variables, falling back to `firebase-applet-config.json`); the map uses OpenStreetMap: Leaflet with OSM tiles, [Photon](https://photon.komoot.io) for place search, the public [OSRM](https://project-osrm.org) server for driving routes and [BRouter](https://brouter.de)'s `rail` profile for train routes along real tracks. None of these need an API key.
 
 ## Local development
 
@@ -21,7 +21,7 @@ docker run -p 8080:80 trip-planner
 docker compose up --build
 ```
 
-There is no backend or database container: the app is static and talks to Firebase and the OpenStreetMap services from the browser. The public OSM tile, Photon and OSRM servers are free but rate-limited and meant for light use, which suits a personal planner; for heavy traffic, point `src/lib/osm.ts` at your own or a paid provider.
+There is no backend or database container: the app is static and talks to Firebase and the OpenStreetMap services from the browser. The public OSM tile, Photon, OSRM and BRouter servers are free but rate-limited and meant for light use, which suits a personal planner; for heavy traffic, point `src/lib/osm.ts` at your own or a paid provider.
 
 ## Deploying on Coolify
 
