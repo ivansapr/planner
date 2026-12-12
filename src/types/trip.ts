@@ -46,6 +46,8 @@ export interface ExternalCalendarEvent {
   endTime: string;
   location: string;
   htmlLink?: string;
+  /** All-day event (Google date-only): ends at local midnight of the day after it ends. */
+  allDay?: boolean;
 }
 
 export type ConflictSeverity = 'hard' | 'warning' | 'calendar';

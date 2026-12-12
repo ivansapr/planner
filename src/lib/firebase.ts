@@ -88,8 +88,45 @@ const googleProvider = new GoogleAuthProvider();
 CALENDAR_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Access token kept strictly in memory (never persisted to localStorage/sessionStorage)
-let cachedCalendarAccessToken: string | null = null;
+// Google OAuth access tokens from the sign-in popup live about an hour. Keep it in
+// sessionStorage (this tab only, cleared when the tab closes) so a page reload doesn't
+// drop the user's calendar overlay; never in localStorage.
+const TOKEN_STORAGE_KEY = 'tp.gcalToken';
+const TOKEN_LIFETIME_MS = 55 * 60 * 1000;
+
+function loadStoredToken(): { token: string; expiresAt: number } | null {
+  try {
+    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { token?: string; expiresAt?: number };
+    if (!parsed.token || !parsed.expiresAt || parsed.expiresAt <= Date.now()) {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      return null;
+    }
+    return { token: parsed.token, expiresAt: parsed.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+function storeToken(token: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(
+        TOKEN_STORAGE_KEY,
+        JSON.stringify({ token, expiresAt: Date.now() + TOKEN_LIFETIME_MS })
+      );
+    } else {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    /* storage unavailable: token stays in memory only */
+  }
+}
+
+const restored = loadStoredToken();
+let cachedCalendarAccessToken: string | null = restored?.token ?? null;
+let cachedTokenExpiresAt = restored?.expiresAt ?? 0;
 let isSigningIn = false;
 
 export enum OperationType {
@@ -161,10 +198,10 @@ export function subscribeAuth(
 ) {
   return onAuthStateChanged(auth, (user) => {
     if (!user) {
-      cachedCalendarAccessToken = null;
+      clearCalendarAccessToken();
       onUpdate(null, false);
     } else if (!isSigningIn) {
-      onUpdate(user, Boolean(cachedCalendarAccessToken));
+      onUpdate(user, Boolean(getCalendarAccessToken()));
     }
   });
 }
@@ -178,6 +215,8 @@ export async function signInWithGoogleCalendar(): Promise<{
     const result = await signInWithPopup(auth, googleProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     cachedCalendarAccessToken = credential?.accessToken ?? null;
+    cachedTokenExpiresAt = Date.now() + TOKEN_LIFETIME_MS;
+    storeToken(cachedCalendarAccessToken);
     return {
       user: result.user,
       accessToken: cachedCalendarAccessToken,
@@ -188,15 +227,20 @@ export async function signInWithGoogleCalendar(): Promise<{
 }
 
 export function getCalendarAccessToken(): string | null {
+  if (cachedCalendarAccessToken && cachedTokenExpiresAt <= Date.now()) {
+    clearCalendarAccessToken();
+  }
   return cachedCalendarAccessToken;
 }
 
 export function clearCalendarAccessToken(): void {
   cachedCalendarAccessToken = null;
+  cachedTokenExpiresAt = 0;
+  storeToken(null);
 }
 
 export async function signOutUser(): Promise<void> {
-  cachedCalendarAccessToken = null;
+  clearCalendarAccessToken();
   await auth.signOut();
 }
 

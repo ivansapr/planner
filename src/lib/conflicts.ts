@@ -111,6 +111,8 @@ export function detectConflicts(
 
     // Check against imported Google Calendar events
     for (const ev of externalEvents) {
+      // All-day entries (birthdays, holidays, "out of office" markers) aren't time clashes.
+      if (ev.allDay) continue;
       const eStart = toMs(ev.startTime);
       const eEnd = toMs(ev.endTime);
       if (eEnd <= eStart) continue;
