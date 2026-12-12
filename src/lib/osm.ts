@@ -4,6 +4,8 @@
  * - Place search / autocomplete: Photon (https://photon.komoot.io), built for
  *   search-as-you-type on OSM data. Callers must debounce input.
  * - Driving routes: the public OSRM demo server (https://router.project-osrm.org).
+ * - Train routes: the public BRouter server (https://brouter.de) with its `rail`
+ *   profile, which follows OSM railway tracks.
  * - Map tiles: the OpenStreetMap standard tile layer, with attribution.
  *
  * The public servers are free but rate-limited and meant for light use. Results
@@ -18,6 +20,7 @@ export const OSM_ATTRIBUTION =
 
 const PHOTON_URL = 'https://photon.komoot.io/api/';
 const OSRM_URL = 'https://router.project-osrm.org/route/v1/driving/';
+const BROUTER_URL = 'https://brouter.de/brouter';
 
 export const RATE_LIMIT_EVENT = 'map-rate-limited';
 
@@ -151,6 +154,69 @@ export async function fetchDrivingRoute(origin: LatLng, dest: LatLng): Promise<L
   const path = data.routes[0].geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
   routeCache.set(key, path);
   return path;
+}
+
+const railCache = new Map<string, LatLng[] | null>();
+
+/**
+ * Train route between two stations along OSM railway tracks, from BRouter's
+ * `rail` profile. Returns null when no rail path is found (e.g. a station too far
+ * from any track, or a route the public server gives up on). Throws on network
+ * errors and rate limits.
+ */
+export async function fetchRailRoute(origin: LatLng, dest: LatLng): Promise<LatLng[] | null> {
+  const key = `${origin.lng.toFixed(5)},${origin.lat.toFixed(5)}|${dest.lng.toFixed(5)},${dest.lat.toFixed(5)}`;
+  if (railCache.has(key)) return railCache.get(key) ?? null;
+
+  const url = `${BROUTER_URL}?lonlats=${key}&profile=rail&alternativeidx=0&format=geojson`;
+  const res = await fetch(url);
+  if (res.status === 429 || res.status === 503) {
+    notifyRateLimited();
+    throw new RateLimitError('Rail routing');
+  }
+  if (!res.ok) {
+    // BRouter answers plain-text errors such as "from-position not mapped".
+    railCache.set(key, null);
+    return null;
+  }
+  const data = (await res.json().catch(() => null)) as {
+    features?: Array<{ geometry?: { coordinates?: number[][] } }>;
+  } | null;
+  const coords = data?.features?.[0]?.geometry?.coordinates;
+  if (!coords || coords.length < 2) {
+    railCache.set(key, null);
+    return null;
+  }
+  // BRouter snaps to the nearest track; join the exact station points on so the
+  // line meets the markers.
+  const path = [origin, ...coords.map(([lng, lat]) => ({ lat, lng })), dest];
+  railCache.set(key, path);
+  return path;
+}
+
+/**
+ * A visibly curved arc for flights. It follows the great circle (so long-haul
+ * routes bend the true way) and adds a sideways bow so even short hops, which are
+ * nearly straight on a flat map, read as flight arcs.
+ */
+export function flightArcPath(a: LatLng, b: LatLng, segments = 64): LatLng[] {
+  const base = greatCirclePath(a, b, segments);
+  if (base.length < 3) return base;
+  const first = base[0];
+  const last = base[base.length - 1];
+  const dLat = last.lat - first.lat;
+  const dLng = last.lng - first.lng;
+  const len = Math.hypot(dLat, dLng);
+  if (len < 1e-6) return base;
+  // Unit normal to the chord, pointing to the left of the direction of travel.
+  const nLat = dLng / len;
+  const nLng = -dLat / len;
+  const bow = len * 0.18;
+  return base.map((p, i) => {
+    const t = i / (base.length - 1);
+    const k = Math.sin(Math.PI * t) * bow;
+    return { lat: p.lat + nLat * k, lng: p.lng + nLng * k };
+  });
 }
 
 /**
