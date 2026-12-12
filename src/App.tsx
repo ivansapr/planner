@@ -34,7 +34,13 @@ import {
   computeTripShiftDeltaMs,
   detectConflicts,
 } from './lib/conflicts';
-import { signInWithGoogleCalendar, signOutUser } from './lib/firebase';
+import {
+  clearCalendarAccessToken,
+  getCalendarAccessToken,
+  signInWithGoogleCalendar,
+  signOutUser,
+} from './lib/firebase';
+import { fetchGoogleCalendarEvents } from './lib/googleCalendar';
 import {
   Booking,
   Conflict,
@@ -396,6 +402,70 @@ export default function App() {
     }
   }, [setHasCalendarToken, showToast]);
 
+  // Keep the signed-in user's Google Calendar events loaded for whatever the Calendar
+  // panel and the Timeline are showing, so they appear without a manual import.
+  const [calendarRange, setCalendarRange] = useState<{ start: number; end: number } | null>(null);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const handleCalendarRangeChange = useCallback((start: Date, end: Date) => {
+    setCalendarRange((prev) =>
+      prev && prev.start === start.getTime() && prev.end === end.getTime()
+        ? prev
+        : { start: start.getTime(), end: end.getTime() }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!user || !hasCalendarToken || !isOnline) return;
+    const token = getCalendarAccessToken();
+    if (!token) {
+      setHasCalendarToken(false);
+      return;
+    }
+    const wStart = windowStart.getTime();
+    const wEnd = wStart + 7 * MS_PER_DAY;
+    // Load a month either side of what's on screen so paging around feels instant.
+    const from = Math.min(calendarRange?.start ?? wStart, wStart) - 31 * MS_PER_DAY;
+    const to = Math.max(calendarRange?.end ?? wEnd, wEnd) + 31 * MS_PER_DAY;
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setCalendarLoading(true);
+      try {
+        const events = await fetchGoogleCalendarEvents(
+          token,
+          new Date(from).toISOString(),
+          new Date(to).toISOString()
+        );
+        if (!cancelled) setExternalEvents(events);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof Error && err.message === 'AUTH_EXPIRED') {
+          clearCalendarAccessToken();
+          setHasCalendarToken(false);
+          showToast('Google Calendar access expired. Reconnect from the Calendar panel.');
+        } else {
+          console.error('Google Calendar load failed', err);
+        }
+      } finally {
+        if (!cancelled) setCalendarLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // Re-fetch only when the visible range moves by whole months, not on every hover.
+  }, [
+    user?.uid,
+    hasCalendarToken,
+    isOnline,
+    calendarRange ? Math.floor(calendarRange.start / (28 * MS_PER_DAY)) : null,
+    calendarRange ? Math.floor(calendarRange.end / (28 * MS_PER_DAY)) : null,
+    Math.floor(windowStart.getTime() / (28 * MS_PER_DAY)),
+    setHasCalendarToken,
+    showToast,
+  ]);
+
   const handleSignOut = useCallback(async () => {
     await signOutUser();
     setExternalEvents([]);
@@ -736,6 +806,11 @@ export default function App() {
               });
             }}
             onDropBookingOnDate={(id, day) => void handleDropBookingOnDate(id, day)}
+            onVisibleRangeChange={handleCalendarRangeChange}
+            calendarStatus={
+              !user ? 'signedOut' : hasCalendarToken ? (calendarLoading ? 'loading' : 'connected') : 'needsAccess'
+            }
+            onConnectCalendar={() => void handleGoogleSignIn()}
             headerAction={headerAction}
           />
     );

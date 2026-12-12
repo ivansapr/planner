@@ -33,6 +33,11 @@ interface CalendarPanelProps {
   onEditBooking: (booking: Booking) => void;
   onCreateBookingOnDate: (day: Date) => void;
   onDropBookingOnDate: (bookingId: string, targetDay: Date) => void;
+  /** Reports the first and last+1 day currently drawn in the grid. */
+  onVisibleRangeChange?: (start: Date, end: Date) => void;
+  /** Google Calendar overlay state, for the connect prompt under the header. */
+  calendarStatus?: 'signedOut' | 'needsAccess' | 'loading' | 'connected';
+  onConnectCalendar?: () => void;
   /** Opens the trip editor (double-click on a trip bar). */
   onEditTrip?: (trip: Trip) => void;
   /** Extra control rendered at the right end of the panel header (e.g. collapse button). */
@@ -85,6 +90,10 @@ function formatRange(startMs: number, endMs: number): string {
   const a = new Date(startMs).toLocaleDateString(undefined, fmt);
   const b = lastDayOf(endMs, startMs).toLocaleDateString(undefined, fmt);
   return a === b ? a : `${a} – ${b}`;
+}
+
+function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 type SpanItem =
@@ -186,6 +195,9 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
   onCreateBookingOnDate,
   onDropBookingOnDate,
   onEditTrip,
+  onVisibleRangeChange,
+  calendarStatus,
+  onConnectCalendar,
   headerAction,
 }) => {
   const [calMode, setCalMode] = useState<'month' | 'week'>('month');
@@ -246,6 +258,13 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
       return cell;
     });
   }, [calMode, viewAnchor]);
+
+  React.useEffect(() => {
+    if (!onVisibleRangeChange || gridDays.length === 0) return;
+    const end = new Date(gridDays[gridDays.length - 1]);
+    end.setDate(end.getDate() + 1);
+    onVisibleRangeChange(gridDays[0], end);
+  }, [gridDays, onVisibleRangeChange]);
 
   const weeks = useMemo(() => {
     const rows: Date[][] = [];
@@ -399,6 +418,23 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
           {headerAction}
         </div>
       </div>
+
+      {(calendarStatus === 'signedOut' || calendarStatus === 'needsAccess') && onConnectCalendar && (
+        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-violet-50/60 dark:bg-violet-950/20 flex items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-slate-600 dark:text-slate-300 truncate">
+            {calendarStatus === 'signedOut'
+              ? 'Sign in with Google to see your calendar events here.'
+              : 'Show your Google Calendar events next to your trips.'}
+          </span>
+          <button
+            type="button"
+            onClick={onConnectCalendar}
+            className="text-xs font-medium text-violet-700 dark:text-violet-300 hover:underline whitespace-nowrap"
+          >
+            {calendarStatus === 'signedOut' ? 'Sign in' : 'Connect Google Calendar'}
+          </button>
+        </div>
+      )}
 
       {/* Weekday Row */}
       <div className="grid grid-cols-7 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1320] shrink-0">
@@ -566,9 +602,24 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
                         <div
                           key={`${item.key}-${weekKey}`}
                           style={gridStyle}
-                          title={item.event.summary}
-                          className={`pointer-events-auto ${radius} ${margin} px-1.5 text-[10px] leading-[16px] text-violet-700 dark:text-violet-300 bg-violet-500/10 border border-dashed border-violet-400/50 truncate`}
+                          title={`${item.event.summary} · ${
+                            item.event.allDay ? formatRange(item.start, item.end) : formatTime(item.start)
+                          }${item.event.location ? ` · ${item.event.location}` : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectDate(dayFromEvent(e));
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            if (item.event.htmlLink) window.open(item.event.htmlLink, '_blank', 'noopener');
+                          }}
+                          className={`pointer-events-auto cursor-pointer ${radius} ${margin} px-1.5 text-[10px] leading-[16px] text-violet-700 dark:text-violet-300 bg-violet-500/10 border border-dashed border-violet-400/50 truncate`}
                         >
+                          {!item.event.allDay && !contLeft && calMode === 'week' && (
+                            <span className="font-mono tabular-nums opacity-75 mr-1">
+                              {formatTime(item.start)}
+                            </span>
+                          )}
                           {item.event.summary}
                         </div>
                       );
