@@ -1,5 +1,84 @@
 import { BOOKING_TYPE_LABEL, Booking, ExternalCalendarEvent } from '../types/trip';
 
+export type CalendarErrorCode = 'AUTH_EXPIRED' | 'SCOPE_MISSING' | 'API_DISABLED' | 'OTHER';
+
+/**
+ * A failed Calendar API call. AUTH_EXPIRED keeps `message === 'AUTH_EXPIRED'` for older
+ * callers; the other codes carry a message that can be shown to the user as is.
+ */
+export class CalendarApiError extends Error {
+  constructor(
+    public code: CalendarErrorCode,
+    message: string,
+    public status: number
+  ) {
+    super(message);
+    this.name = 'CalendarApiError';
+  }
+}
+
+/** True when the stored token is useless and the user must go through Google sign-in again. */
+export function needsReconnect(err: unknown): boolean {
+  return err instanceof CalendarApiError && (err.code === 'AUTH_EXPIRED' || err.code === 'SCOPE_MISSING');
+}
+
+async function toCalendarError(res: Response, action: string): Promise<CalendarApiError> {
+  const text = await res.text().catch(() => '');
+  let reason = '';
+  let apiMessage = '';
+  let activationUrl = '';
+  try {
+    const body = JSON.parse(text) as {
+      error?: {
+        message?: string;
+        errors?: { reason?: string }[];
+        details?: { reason?: string; metadata?: { activationUrl?: string } }[];
+      };
+    };
+    apiMessage = body.error?.message ?? '';
+    reason =
+      body.error?.details?.find((d) => d.reason)?.reason ??
+      body.error?.errors?.find((e) => e.reason)?.reason ??
+      '';
+    activationUrl = body.error?.details?.find((d) => d.metadata?.activationUrl)?.metadata?.activationUrl ?? '';
+  } catch {
+    /* not JSON */
+  }
+  console.error(`Google Calendar ${action} failed`, res.status, text);
+
+  if (res.status === 401) {
+    return new CalendarApiError('AUTH_EXPIRED', 'AUTH_EXPIRED', res.status);
+  }
+  if (res.status === 403) {
+    if (/accessNotConfigured|SERVICE_DISABLED/i.test(reason) || /has not been used|is disabled/i.test(apiMessage)) {
+      return new CalendarApiError(
+        'API_DISABLED',
+        `The Google Calendar API is turned off for this app's Google Cloud project. Enable it in ${
+          activationUrl || 'Google Cloud Console'
+        }, wait a minute, then reload.`,
+        res.status
+      );
+    }
+    if (/insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(reason) || /insufficient/i.test(apiMessage)) {
+      return new CalendarApiError(
+        'SCOPE_MISSING',
+        'Google didn\'t grant calendar access. Connect again and tick the Google Calendar box on the consent screen.',
+        res.status
+      );
+    }
+    return new CalendarApiError(
+      'OTHER',
+      `Google Calendar refused the request (403${reason ? `, ${reason}` : ''}): ${apiMessage || 'no details'}`,
+      res.status
+    );
+  }
+  return new CalendarApiError(
+    'OTHER',
+    `Calendar ${action} failed (${res.status}): ${apiMessage || text.slice(0, 200)}`,
+    res.status
+  );
+}
+
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 
 interface GCalApiEvent {
@@ -37,11 +116,7 @@ export async function fetchGoogleCalendarEvents(
     });
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        throw new Error('AUTH_EXPIRED');
-      }
-      const errText = await res.text();
-      throw new Error(`Calendar fetch failed (${res.status}): ${errText}`);
+      throw await toCalendarError(res, 'fetch');
     }
 
     const data = (await res.json()) as { items?: GCalApiEvent[]; nextPageToken?: string };
@@ -117,11 +192,7 @@ export async function publishBookingToGoogleCalendar(
   });
 
   if (!res.ok) {
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('AUTH_EXPIRED');
-    }
-    const errText = await res.text();
-    throw new Error(`Calendar publish failed (${res.status}): ${errText}`);
+    throw await toCalendarError(res, 'publish');
   }
 
   const created = (await res.json()) as { id: string };
@@ -140,10 +211,6 @@ export async function deleteGoogleCalendarEvent(
   });
 
   if (!res.ok && res.status !== 404 && res.status !== 410) {
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('AUTH_EXPIRED');
-    }
-    const errText = await res.text();
-    throw new Error(`Calendar delete failed (${res.status}): ${errText}`);
+    throw await toCalendarError(res, 'delete');
   }
 }

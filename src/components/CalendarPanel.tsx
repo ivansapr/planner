@@ -38,6 +38,8 @@ interface CalendarPanelProps {
   /** Google Calendar overlay state, for the connect prompt under the header. */
   calendarStatus?: 'signedOut' | 'needsAccess' | 'loading' | 'connected';
   onConnectCalendar?: () => void;
+  /** Last Google Calendar error, shown in the prompt under the header. */
+  calendarError?: string | null;
   /** Opens the trip editor (double-click on a trip bar). */
   onEditTrip?: (trip: Trip) => void;
   /** Extra control rendered at the right end of the panel header (e.g. collapse button). */
@@ -198,6 +200,7 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
   onVisibleRangeChange,
   calendarStatus,
   onConnectCalendar,
+  calendarError,
   headerAction,
 }) => {
   const [calMode, setCalMode] = useState<'month' | 'week'>('month');
@@ -419,20 +422,41 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
         </div>
       </div>
 
-      {(calendarStatus === 'signedOut' || calendarStatus === 'needsAccess') && onConnectCalendar && (
-        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-violet-50/60 dark:bg-violet-950/20 flex items-center justify-between gap-3 shrink-0">
-          <span className="text-xs text-slate-600 dark:text-slate-300 truncate">
-            {calendarStatus === 'signedOut'
-              ? 'Sign in with Google to see your calendar events here.'
-              : 'Show your Google Calendar events next to your trips.'}
-          </span>
-          <button
-            type="button"
-            onClick={onConnectCalendar}
-            className="text-xs font-medium text-violet-700 dark:text-violet-300 hover:underline whitespace-nowrap"
+      {(calendarStatus === 'signedOut' || calendarStatus === 'needsAccess' || calendarError) && onConnectCalendar && (
+        <div
+          role={calendarError ? 'alert' : undefined}
+          className={`px-4 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 ${
+            calendarError ? 'bg-red-50/80 dark:bg-red-950/30' : 'bg-violet-50/60 dark:bg-violet-950/20'
+          }`}
+        >
+          <span
+            className={`text-xs min-w-0 ${
+              calendarError ? 'text-red-700 dark:text-red-300 break-words' : 'text-slate-600 dark:text-slate-300 truncate'
+            }`}
           >
-            {calendarStatus === 'signedOut' ? 'Sign in' : 'Connect Google Calendar'}
-          </button>
+            {calendarError
+              ? calendarError.split(/(https:\/\/\S+?)(?=[,.]?(?:\s|$))/).map((part, i) =>
+                  part.startsWith('https://') ? (
+                    <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="underline">
+                      {i === 1 ? 'Google Cloud Console' : part}
+                    </a>
+                  ) : (
+                    <React.Fragment key={i}>{part}</React.Fragment>
+                  )
+                )
+              : calendarStatus === 'signedOut'
+                ? 'Sign in with Google to see your calendar events here.'
+                : 'Show your Google Calendar events next to your trips.'}
+          </span>
+          {calendarStatus !== 'connected' && calendarStatus !== 'loading' && (
+            <button
+              type="button"
+              onClick={onConnectCalendar}
+              className="text-xs font-medium text-violet-700 dark:text-violet-300 hover:underline whitespace-nowrap"
+            >
+              {calendarStatus === 'signedOut' ? 'Sign in' : 'Connect Google Calendar'}
+            </button>
+          )}
         </div>
       )}
 

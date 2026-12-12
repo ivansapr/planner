@@ -127,7 +127,7 @@ function storeToken(token: string | null): void {
 const restored = loadStoredToken();
 let cachedCalendarAccessToken: string | null = restored?.token ?? null;
 let cachedTokenExpiresAt = restored?.expiresAt ?? 0;
-let isSigningIn = false;
+
 
 export enum OperationType {
   CREATE = 'create',
@@ -197,10 +197,13 @@ export function subscribeAuth(
   onUpdate: (user: User | null, hasCalendarToken: boolean) => void
 ) {
   return onAuthStateChanged(auth, (user) => {
+    // Always report the user, including while a sign-in popup is still open: the
+    // listener fires once per change, so skipping it would leave the app signed out
+    // until a reload. The calendar token is reported separately by the sign-in call.
     if (!user) {
       clearCalendarAccessToken();
       onUpdate(null, false);
-    } else if (!isSigningIn) {
+    } else {
       onUpdate(user, Boolean(getCalendarAccessToken()));
     }
   });
@@ -210,20 +213,15 @@ export async function signInWithGoogleCalendar(): Promise<{
   user: User;
   accessToken: string | null;
 }> {
-  isSigningIn = true;
-  try {
-    const result = await signInWithPopup(auth, googleProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    cachedCalendarAccessToken = credential?.accessToken ?? null;
-    cachedTokenExpiresAt = Date.now() + TOKEN_LIFETIME_MS;
-    storeToken(cachedCalendarAccessToken);
-    return {
-      user: result.user,
-      accessToken: cachedCalendarAccessToken,
-    };
-  } finally {
-    isSigningIn = false;
-  }
+  const result = await signInWithPopup(auth, googleProvider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  cachedCalendarAccessToken = credential?.accessToken ?? null;
+  cachedTokenExpiresAt = Date.now() + TOKEN_LIFETIME_MS;
+  storeToken(cachedCalendarAccessToken);
+  return {
+    user: result.user,
+    accessToken: cachedCalendarAccessToken,
+  };
 }
 
 export function getCalendarAccessToken(): string | null {
