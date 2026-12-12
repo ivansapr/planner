@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
-  AdvancedMarker,
-  InfoWindow,
-  Map as GoogleMap,
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  TileLayer,
   useMap,
-  useMapsLibrary,
-} from '@vis.gl/react-google-maps';
+  useMapEvents,
+} from 'react-leaflet';
 import {
   AlertTriangle,
   Building2,
   Car,
-  Compass,
   Loader2,
   Maximize2,
   Plane,
@@ -25,6 +29,7 @@ import {
   TRIP_COLOR_META,
   Trip,
 } from '../types/trip';
+import { OSM_ATTRIBUTION, OSM_TILE_URL, PlaceResult, fetchDrivingRoute, greatCirclePath, searchPlaces } from '../lib/osm';
 
 interface MapPanelProps {
   trips: Trip[];
@@ -43,13 +48,6 @@ interface MapPanelProps {
   ) => void;
 }
 
-interface ResolvedPlace {
-  placeId: string;
-  address: string;
-  lat: number;
-  lng: number;
-}
-
 function BookingGlyph({ type }: { type: BookingType }) {
   switch (type) {
     case 'flight':
@@ -63,10 +61,41 @@ function BookingGlyph({ type }: { type: BookingType }) {
   }
 }
 
+const TRAVEL_GLYPH_CACHE: Partial<Record<BookingType, string>> = {};
+function glyphSvg(type: BookingType): string {
+  if (!TRAVEL_GLYPH_CACHE[type]) {
+    TRAVEL_GLYPH_CACHE[type] = renderToStaticMarkup(<BookingGlyph type={type} />);
+  }
+  return TRAVEL_GLYPH_CACHE[type]!;
+}
+
+function markerIcon(
+  type: BookingType,
+  colorHex: string,
+  isConflict: boolean,
+  isActive: boolean,
+  title: string
+): L.DivIcon {
+  const size = isActive ? 34 : 28;
+  const border = isConflict
+    ? 'border-color:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,0.4),0 2px 6px rgba(0,0,0,0.35);'
+    : 'border-color:#ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35);';
+  const safeTitle = title.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return L.divIcon({
+    className: 'trip-marker',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2],
+    html: `<div title="${safeTitle}" style="width:${size}px;height:${size}px;background:${colorHex};border-width:2px;border-style:solid;${border}" class="rounded-full flex items-center justify-center transition-transform">${glyphSvg(type)}</div>`,
+  });
+}
+
+type LatLngPoint = { lat: number; lng: number };
+
 /**
- * Renders Routes API polylines for car/train legs and geodesic arcs for flights.
- * Strictly follows gmp-framework-react rules: imperative polylines stored in useRef,
- * primitive request keys, shared inFlightRef, never auto-retrying failed calls.
+ * Draws car legs along OSRM driving routes, flights as dashed great-circle arcs,
+ * and train legs as straight lines (the free OSM stack has no public transit routing).
+ * Each route is fetched once per origin/destination pair and never auto-retried.
  */
 const TripRoutesLayer: React.FC<{
   legs: Array<{
@@ -75,189 +104,97 @@ const TripRoutesLayer: React.FC<{
     isEmphasized: boolean;
   }>;
 }> = ({ legs }) => {
-  const map = useMap();
-  const routesLib = useMapsLibrary('routes');
-  const mapsLib = useMapsLibrary('maps');
+  const [roadPaths, setRoadPaths] = useState<Record<string, LatLngPoint[] | null>>({});
+  const inFlightRef = useRef<Record<string, boolean>>({});
 
-  const polylinesRef = useRef<Record<string, google.maps.Polyline[]>>({});
-  const computedKeysRef = useRef<Record<string, string>>({});
-  const inFlightKeysRef = useRef<Record<string, boolean>>({});
+  const routeSig = (b: Booking) =>
+    `${b.originLat},${b.originLng}->${b.destinationLat},${b.destinationLng}`;
 
-  // Primitive signature for legs so effect doesn't thrash on reference changes
-  const legsKey = legs
-    .map(
-      (l) =>
-        `${l.booking.id}:${l.booking.type}:${l.booking.originLat},${l.booking.originLng}->${l.booking.destinationLat},${l.booking.destinationLng}:${l.colorHex}:${l.isEmphasized ? 1 : 0}`
-    )
+  const carKey = legs
+    .filter((l) => l.booking.type === 'car')
+    .map((l) => routeSig(l.booking))
     .join('|');
 
   useEffect(() => {
-    if (!map || !mapsLib) return;
-
-    const activeIds = new Set(legs.map((l) => l.booking.id));
-    // Clean up polylines for removed/hidden bookings
-    Object.keys(polylinesRef.current).forEach((id) => {
-      if (!activeIds.has(id)) {
-        polylinesRef.current[id].forEach((p) => p.setMap(null));
-        delete polylinesRef.current[id];
-        delete computedKeysRef.current[id];
+    let cancelled = false;
+    const run = async () => {
+      for (const { booking } of legs) {
+        if (cancelled) return;
+        if (booking.type !== 'car') continue;
+        const sig = routeSig(booking);
+        if (sig in roadPaths || inFlightRef.current[sig]) continue;
+        inFlightRef.current[sig] = true;
+        let path: LatLngPoint[] | null = null;
+        try {
+          path = await fetchDrivingRoute(
+            { lat: booking.originLat!, lng: booking.originLng! },
+            { lat: booking.destinationLat!, lng: booking.destinationLng! }
+          );
+        } catch {
+          path = null; // fall back to a straight line
+        }
+        delete inFlightRef.current[sig];
+        setRoadPaths((prev) => ({ ...prev, [sig]: path }));
       }
-    });
-
-    const drawDirectPolyline = (
-      id: string,
-      origin: google.maps.LatLngLiteral,
-      dest: google.maps.LatLngLiteral,
-      colorHex: string,
-      isFlight: boolean,
-      isEmphasized: boolean
-    ) => {
-      polylinesRef.current[id]?.forEach((p) => p.setMap(null));
-      const poly = new mapsLib.Polyline({
-        path: [origin, dest],
-        geodesic: true,
-        strokeColor: colorHex,
-        strokeOpacity: isFlight ? 0 : isEmphasized ? 0.95 : 0.7,
-        strokeWeight: isEmphasized ? 4 : 2.5,
-        icons: isFlight
-          ? [
-              {
-                icon: {
-                  path: 'M 0,-1 0,1',
-                  strokeOpacity: isEmphasized ? 1 : 0.75,
-                  strokeColor: colorHex,
-                  scale: isEmphasized ? 3.2 : 2.4,
-                },
-                offset: '0',
-                repeat: '12px',
-              },
-            ]
-          : undefined,
-        map,
-      });
-      polylinesRef.current[id] = [poly];
     };
-
-    legs.forEach(({ booking, colorHex, isEmphasized }) => {
-      if (
-        booking.type === 'hotel' ||
-        booking.originLat == null ||
-        booking.originLng == null ||
-        booking.destinationLat == null ||
-        booking.destinationLng == null
-      ) {
-        return;
-      }
-
-      const origin = { lat: booking.originLat, lng: booking.originLng };
-      const dest = { lat: booking.destinationLat, lng: booking.destinationLng };
-      const routeSig = `${booking.type}:${origin.lat},${origin.lng}->${dest.lat},${dest.lng}`;
-
-      // If already computed for this exact pair, just update visual weight/color
-      if (computedKeysRef.current[booking.id] === routeSig && polylinesRef.current[booking.id]) {
-        polylinesRef.current[booking.id].forEach((p) => {
-          if (booking.type === 'flight') {
-            p.setOptions({
-              icons: [
-                {
-                  icon: {
-                    path: 'M 0,-1 0,1',
-                    strokeOpacity: isEmphasized ? 1 : 0.75,
-                    strokeColor: colorHex,
-                    scale: isEmphasized ? 3.2 : 2.4,
-                  },
-                  offset: '0',
-                  repeat: '12px',
-                },
-              ],
-            });
-          } else {
-            p.setOptions({
-              strokeColor: colorHex,
-              strokeWeight: isEmphasized ? 5 : 3,
-              strokeOpacity: isEmphasized ? 0.95 : 0.7,
-            });
-          }
-          if (p.getMap() !== map) p.setMap(map);
-        });
-        return;
-      }
-
-      if (booking.type === 'flight') {
-        computedKeysRef.current[booking.id] = routeSig;
-        drawDirectPolyline(booking.id, origin, dest, colorHex, true, isEmphasized);
-        return;
-      }
-
-      if (!routesLib || inFlightKeysRef.current[routeSig]) return;
-      inFlightKeysRef.current[routeSig] = true;
-
-      const travelMode: google.maps.TravelModeString =
-        booking.type === 'train' ? 'TRANSIT' : 'DRIVING';
-
-      routesLib.Route.computeRoutes({
-        origin,
-        destination: dest,
-        travelMode,
-        fields: ['path', 'distanceMeters', 'durationMillis'],
-      })
-        .then(({ routes }) => {
-          delete inFlightKeysRef.current[routeSig];
-          computedKeysRef.current[booking.id] = routeSig;
-          if (!routes || routes.length === 0) {
-            drawDirectPolyline(booking.id, origin, dest, colorHex, false, isEmphasized);
-            return;
-          }
-          polylinesRef.current[booking.id]?.forEach((p) => p.setMap(null));
-          const created = routes[0].createPolylines();
-          created.forEach((p: google.maps.Polyline) => {
-            p.setOptions({
-              strokeColor: colorHex,
-              strokeWeight: isEmphasized ? 5 : 3,
-              strokeOpacity: isEmphasized ? 0.95 : 0.72,
-            });
-            p.setMap(map);
-          });
-          polylinesRef.current[booking.id] = created;
-        })
-        .catch((err: unknown) => {
-          delete inFlightKeysRef.current[routeSig];
-          computedKeysRef.current[booking.id] = routeSig;
-          const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
-            window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-          }
-          // Graceful fallback line so the itinerary leg remains clearly visible
-          drawDirectPolyline(booking.id, origin, dest, colorHex, false, isEmphasized);
-        });
-    });
-  }, [map, mapsLib, routesLib, legsKey]);
-
-  useEffect(() => {
+    void run();
     return () => {
-      Object.values(polylinesRef.current).forEach((arr) =>
-        arr.forEach((p) => p.setMap(null))
-      );
-      polylinesRef.current = {};
+      cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carKey]);
 
-  return null;
+  return (
+    <>
+      {legs.map(({ booking, colorHex, isEmphasized }) => {
+        const origin = { lat: booking.originLat!, lng: booking.originLng! };
+        const dest = { lat: booking.destinationLat!, lng: booking.destinationLng! };
+        if (booking.type === 'flight') {
+          return (
+            <Polyline
+              key={`${booking.id}-${isEmphasized ? 1 : 0}`}
+              positions={greatCirclePath(origin, dest)}
+              pathOptions={{
+                color: colorHex,
+                weight: isEmphasized ? 3.5 : 2.5,
+                opacity: isEmphasized ? 1 : 0.75,
+                dashArray: '6 8',
+                lineCap: 'round',
+              }}
+            />
+          );
+        }
+        const road = booking.type === 'car' ? roadPaths[routeSig(booking)] : null;
+        return (
+          <Polyline
+            key={`${booking.id}-${isEmphasized ? 1 : 0}-${road ? 'road' : 'direct'}`}
+            positions={road ?? [origin, dest]}
+            pathOptions={{
+              color: colorHex,
+              weight: isEmphasized ? 5 : 3,
+              opacity: isEmphasized ? 0.95 : 0.72,
+            }}
+          />
+        );
+      })}
+    </>
+  );
 };
 
 /**
  * Resolves bookings that have text place names (e.g. from sample trips or offline entry)
- * into real Google Places coordinates using Places API (New) `Place.searchByText`.
+ * into OSM coordinates with a one-result place search. Requests run one at a time with
+ * a short pause between them to stay polite to the free public search server.
  */
 const PlaceHydrator: React.FC<{
   bookings: Booking[];
   onHydrate: (bookingId: string, patch: Partial<Booking>) => void;
 }> = ({ bookings, onHydrate }) => {
-  const placesLib = useMapsLibrary('places');
-  const cacheRef = useRef<Record<string, ResolvedPlace | null>>({});
-  const inFlightRef = useRef<Record<string, boolean>>({});
+  const cacheRef = useRef<Record<string, PlaceResult | null>>({});
   const onHydrateRef = useRef(onHydrate);
   onHydrateRef.current = onHydrate;
+  const bookingsRef = useRef(bookings);
+  bookingsRef.current = bookings;
 
   const unresolvedKey = bookings
     .filter(
@@ -268,93 +205,80 @@ const PlaceHydrator: React.FC<{
     .map((b) => `${b.id}:${b.originName}|${b.destinationName}`)
     .join(';');
 
+  // A single sequential worker: new unresolved bookings queue another pass instead
+  // of starting a parallel one, so the search server never sees bursts.
+  const runningRef = useRef(false);
+  const rerunRef = useRef(false);
+  const unmountedRef = useRef(false);
+  useEffect(() => () => {
+    unmountedRef.current = true;
+  }, []);
+
   useEffect(() => {
-    if (!placesLib || !unresolvedKey) return;
+    if (!unresolvedKey) return;
 
-    let cancelled = false;
-
-    const resolveName = async (queryText: string): Promise<ResolvedPlace | null> => {
+    const resolveName = async (queryText: string): Promise<PlaceResult | null> => {
       const key = queryText.trim().toLowerCase();
       if (!key) return null;
       if (key in cacheRef.current) return cacheRef.current[key];
-      if (inFlightRef.current[key]) return null;
-
-      inFlightRef.current[key] = true;
       try {
-        const { places } = await placesLib.Place.searchByText({
-          textQuery: queryText,
-          fields: ['id', 'displayName', 'formattedAddress', 'location'],
-          maxResultCount: 1,
-        });
-        const match = places?.[0];
-        if (match?.location) {
-          const resolved: ResolvedPlace = {
-            placeId: match.id || '',
-            address: match.formattedAddress || queryText,
-            lat: match.location.lat(),
-            lng: match.location.lng(),
-          };
-          cacheRef.current[key] = resolved;
-          return resolved;
-        }
+        const [match] = await searchPlaces(queryText, { limit: 1 });
+        cacheRef.current[key] = match ?? null;
+      } catch {
         cacheRef.current[key] = null;
-        return null;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-        }
-        cacheRef.current[key] = null;
-        return null;
-      } finally {
-        delete inFlightRef.current[key];
       }
+      await new Promise((r) => window.setTimeout(r, 1000));
+      return cacheRef.current[key];
     };
 
     const run = async () => {
-      for (const b of bookings) {
-        if (cancelled) return;
-        const needsOrigin = Boolean(b.originName && (b.originLat == null || b.originLng == null));
-        const needsDest = Boolean(
-          b.destinationName && (b.destinationLat == null || b.destinationLng == null)
-        );
-        if (!needsOrigin && !needsDest) continue;
+      if (runningRef.current) {
+        rerunRef.current = true;
+        return;
+      }
+      runningRef.current = true;
+      try {
+        do {
+          rerunRef.current = false;
+          for (const b of bookingsRef.current) {
+            if (unmountedRef.current) return;
+            const needsOrigin = Boolean(b.originName && (b.originLat == null || b.originLng == null));
+            const needsDest = Boolean(
+              b.destinationName && (b.destinationLat == null || b.destinationLng == null)
+            );
+            if (!needsOrigin && !needsDest) continue;
 
-        const patch: Partial<Booking> = {};
-        if (needsOrigin) {
-          const res = await resolveName(b.originName);
-          if (res) {
-            patch.originPlaceId = res.placeId;
-            patch.originAddress = res.address;
-            patch.originLat = res.lat;
-            patch.originLng = res.lng;
+            const patch: Partial<Booking> = {};
+            if (needsOrigin) {
+              const res = await resolveName(b.originName);
+              if (res) {
+                patch.originPlaceId = res.placeId;
+                patch.originAddress = res.address;
+                patch.originLat = res.lat;
+                patch.originLng = res.lng;
+              }
+            }
+            if (needsDest) {
+              const res = await resolveName(b.destinationName);
+              if (res) {
+                patch.destinationPlaceId = res.placeId;
+                patch.destinationAddress = res.address;
+                patch.destinationLat = res.lat;
+                patch.destinationLng = res.lng;
+              }
+            }
+            if (!unmountedRef.current && Object.keys(patch).length > 0) {
+              onHydrateRef.current(b.id, patch);
+            }
           }
-        }
-        if (needsDest) {
-          const sameAsOrigin =
-            b.destinationName.trim().toLowerCase() === b.originName.trim().toLowerCase();
-          const res = sameAsOrigin
-            ? cacheRef.current[b.originName.trim().toLowerCase()] ?? (await resolveName(b.destinationName))
-            : await resolveName(b.destinationName);
-          if (res) {
-            patch.destinationPlaceId = res.placeId;
-            patch.destinationAddress = res.address;
-            patch.destinationLat = res.lat;
-            patch.destinationLng = res.lng;
-          }
-        }
-        if (!cancelled && Object.keys(patch).length > 0) {
-          onHydrateRef.current(b.id, patch);
-        }
+        } while (rerunRef.current && !unmountedRef.current);
+      } finally {
+        runningRef.current = false;
       }
     };
 
     void run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [placesLib, unresolvedKey]);
+  }, [unresolvedKey]);
 
   return null;
 };
@@ -366,32 +290,48 @@ const CameraAutoFitter: React.FC<{
   fitTrigger: number;
 }> = ({ pointsKey, points, selectedPoint, fitTrigger }) => {
   const map = useMap();
-  const coreLib = useMapsLibrary('core');
   const hasFittedRef = useRef<string>('');
 
   useEffect(() => {
-    if (!map || !coreLib || points.length === 0) return;
+    if (points.length === 0) return;
     const key = `${pointsKey}::${fitTrigger}`;
     if (hasFittedRef.current === key) return;
     hasFittedRef.current = key;
 
     if (points.length === 1) {
-      map.panTo(points[0]);
-      map.setZoom(11);
+      map.setView(points[0], 11);
       return;
     }
 
-    const bounds = new coreLib.LatLngBounds();
-    points.forEach((pt) => bounds.extend(pt));
-    map.fitBounds(bounds, { top: 48, right: 48, bottom: 48, left: 48 });
-  }, [map, coreLib, pointsKey, fitTrigger]);
+    const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number]));
+    map.fitBounds(bounds, { padding: [48, 48] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, pointsKey, fitTrigger]);
 
   const selectedKey = selectedPoint ? `${selectedPoint.lat},${selectedPoint.lng}` : '';
   useEffect(() => {
-    if (!map || !selectedPoint) return;
+    if (!selectedPoint) return;
     map.panTo(selectedPoint);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, selectedKey]);
 
+  return null;
+};
+
+/** Keeps Leaflet's size in sync when the resizable panels change width. */
+const MapResizeWatcher: React.FC = () => {
+  const map = useMap();
+  useEffect(() => {
+    const el = map.getContainer();
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [map]);
+  return null;
+};
+
+const MapClickCloser: React.FC<{ onClick: () => void }> = ({ onClick }) => {
+  useMapEvents({ click: onClick });
   return null;
 };
 
@@ -410,7 +350,6 @@ export const MapPanel: React.FC<MapPanelProps> = ({
 }) => {
   const [fitTrigger, setFitTrigger] = useState(0);
   const [activeInfoId, setActiveInfoId] = useState<string | null>(null);
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
   const tripLookup = useMemo(() => {
     const map: Record<string, Trip> = {};
@@ -583,28 +522,17 @@ export const MapPanel: React.FC<MapPanelProps> = ({
               Your timeline, calendar, bookings, and PDF/ICS exports continue working offline. The live map resumes automatically when reconnected.
             </p>
           </div>
-        ) : !apiKey ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center space-y-2">
-            <Compass className="w-7 h-7 text-slate-400" />
-            <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-              Google Maps API key not configured
-            </p>
-          </div>
         ) : (
-          <GoogleMap
-            className="w-full h-full"
-            defaultCenter={{ lat: 47.8, lng: 9.8 }}
-            defaultZoom={6}
-            mapId="DEMO_MAP_ID"
-            colorScheme={theme === 'dark' ? 'DARK' : 'LIGHT'}
-            gestureHandling="greedy"
-            disableDefaultUI={false}
-            streetViewControl={false}
-            mapTypeControl={false}
-            fullscreenControl={false}
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            onClick={() => setActiveInfoId(null)}
+          <MapContainer
+            className={`w-full h-full z-0 ${theme === 'dark' ? 'map-dark' : ''}`}
+            center={[47.8, 9.8]}
+            zoom={6}
+            worldCopyJump
+            attributionControl
           >
+            <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} maxZoom={19} />
+            <MapResizeWatcher />
+            <MapClickCloser onClick={() => setActiveInfoId(null)} />
             <PlaceHydrator bookings={bookings} onHydrate={onHydrateBookingPlaces} />
             <TripRoutesLayer legs={routeLegs} />
             <CameraAutoFitter
@@ -618,36 +546,35 @@ export const MapPanel: React.FC<MapPanelProps> = ({
               const isActive =
                 selectedBookingId === m.booking.id || hoveredBookingId === m.booking.id;
               return (
-                <AdvancedMarker
+                <Marker
                   key={m.id}
                   position={m.position}
-                  zIndex={isActive ? 50 : m.isConflict ? 30 : 10}
-                  onClick={() => {
-                    onSelectBooking(m.booking.id);
-                    setActiveInfoId(m.id);
+                  zIndexOffset={isActive ? 5000 : m.isConflict ? 3000 : 1000}
+                  icon={markerIcon(
+                    m.booking.type,
+                    m.colorHex,
+                    m.isConflict,
+                    isActive,
+                    `${m.booking.title} — ${m.label}`
+                  )}
+                  eventHandlers={{
+                    click: () => {
+                      onSelectBooking(m.booking.id);
+                      setActiveInfoId(m.id);
+                    },
+                    mouseover: () => onHoverBooking(m.booking.id),
+                    mouseout: () => onHoverBooking(null),
                   }}
-                >
-                  <div
-                    onMouseEnter={() => onHoverBooking(m.booking.id)}
-                    onMouseLeave={() => onHoverBooking(null)}
-                    style={{ backgroundColor: m.colorHex }}
-                    className={`w-7 h-7 rounded-full flex items-center justify-center shadow-md border-2 transition-transform ${
-                      m.isConflict
-                        ? 'border-red-500 ring-2 ring-red-500/40'
-                        : 'border-white dark:border-slate-900'
-                    } ${isActive ? 'scale-125' : 'hover:scale-110'}`}
-                    title={`${m.booking.title} — ${m.label}`}
-                  >
-                    <BookingGlyph type={m.booking.type} />
-                  </div>
-                </AdvancedMarker>
+                />
               );
             })}
 
             {activeInfoMarker && (
-              <InfoWindow
+              <Popup
+                key={activeInfoMarker.id}
                 position={activeInfoMarker.position}
-                onCloseClick={() => setActiveInfoId(null)}
+                offset={[0, -12]}
+                eventHandlers={{ remove: () => setActiveInfoId(null) }}
               >
                 <div className="p-1 max-w-[220px] text-slate-900 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -687,14 +614,14 @@ export const MapPanel: React.FC<MapPanelProps> = ({
                     Edit booking
                   </button>
                 </div>
-              </InfoWindow>
+              </Popup>
             )}
-          </GoogleMap>
+          </MapContainer>
         )}
 
         {/* Quiet Trip Legend Strip at Bottom of Map */}
         {trips.some((t) => t.visible) && (
-          <div className="absolute bottom-3 left-3 right-3 pointer-events-none flex flex-wrap gap-2">
+          <div className="absolute bottom-7 left-3 right-3 pointer-events-none flex flex-wrap gap-2 z-[500]">
             <div className="pointer-events-auto inline-flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-[#0B0F17]/90 backdrop-blur-xs border border-slate-200 dark:border-slate-800 text-[11px]">
               {trips
                 .filter((t) => t.visible)

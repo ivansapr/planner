@@ -281,7 +281,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             </div>
           </div>
 
-          {/* Locations (Google Places API New) */}
+          {/* Locations (OpenStreetMap search via Photon) */}
           {!isHotel && (
             <PlaceAutocompleteInput
               label="Origin"

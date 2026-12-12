@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   Calendar,
   Cloud,
@@ -20,6 +19,7 @@ import { CalendarSyncModal } from './components/CalendarSyncModal';
 import { ExportModal } from './components/ExportModal';
 import { GoogleSignInButton, PWAInstallButton } from './components/GoogleSignInButton';
 import { MapPanel } from './components/MapPanel';
+import { RATE_LIMIT_EVENT } from './lib/osm';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { TimelinePanel } from './components/TimelinePanel';
 import { TripModal } from './components/TripModal';
@@ -119,11 +119,11 @@ export default function App() {
     }
   }, [preferences.theme]);
 
-  // Listen for Google Maps Platform quota events
+  // Listen for rate-limit events from the free OSM search/routing servers
   useEffect(() => {
     const onQuota = () => setMapsQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+    window.addEventListener(RATE_LIMIT_EVENT, onQuota);
+    return () => window.removeEventListener(RATE_LIMIT_EVENT, onQuota);
   }, []);
 
   // Auto-dismiss transient toast
@@ -558,24 +558,13 @@ export default function App() {
     updatePreferences((p) => ({ ...p, panelWidths: [38, 30, 32] }));
   };
 
-  const mapsApiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
-
   const workspaceShell = (
     <div className="h-screen flex flex-col bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 overflow-hidden">
-      {/* Demo Key Quota Banner (Section 8 Case A of Google Maps Platform Skill) */}
+      {/* Rate-limit banner for the free OSM place search / routing servers */}
       {mapsQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm flex items-center justify-center gap-3">
           <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
+            Map search or routing is busy right now (free OpenStreetMap servers are rate-limited). Try again in a minute.
           </span>
           <button
             type="button"
@@ -1093,17 +1082,5 @@ export default function App() {
     </div>
   );
 
-  if (!mapsApiKey) {
-    return workspaceShell;
-  }
-
-  return (
-    <APIProvider
-      apiKey={mapsApiKey}
-      language="en"
-      region="US"
-    >
-      {workspaceShell}
-    </APIProvider>
-  );
+  return workspaceShell;
 }
