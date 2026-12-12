@@ -38,6 +38,8 @@ interface CalendarPanelProps {
   /** Google Calendar overlay state, for the connect prompt under the header. */
   calendarStatus?: 'signedOut' | 'needsAccess' | 'loading' | 'connected';
   onConnectCalendar?: () => void;
+  /** Opens the booking form prefilled from a Google Calendar event. */
+  onAddEventToTrip?: (event: ExternalCalendarEvent) => void;
   /** Last Google Calendar error, shown in the prompt under the header. */
   calendarError?: string | null;
   /** Opens the trip editor (double-click on a trip bar). */
@@ -201,6 +203,7 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
   calendarStatus,
   onConnectCalendar,
   calendarError,
+  onAddEventToTrip,
   headerAction,
 }) => {
   const [calMode, setCalMode] = useState<'month' | 'week'>('month');
@@ -628,14 +631,17 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
                           style={gridStyle}
                           title={`${item.event.summary} · ${
                             item.event.allDay ? formatRange(item.start, item.end) : formatTime(item.start)
-                          }${item.event.location ? ` · ${item.event.location}` : ''}`}
+                          }${item.event.location ? ` · ${item.event.location}` : ''}${
+                            onAddEventToTrip ? ' · Double-click to add to a trip' : ''
+                          }`}
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectDate(dayFromEvent(e));
                           }}
                           onDoubleClick={(e) => {
                             e.stopPropagation();
-                            if (item.event.htmlLink) window.open(item.event.htmlLink, '_blank', 'noopener');
+                            if (onAddEventToTrip) onAddEventToTrip(item.event);
+                            else if (item.event.htmlLink) window.open(item.event.htmlLink, '_blank', 'noopener');
                           }}
                           className={`pointer-events-auto cursor-pointer ${radius} ${margin} px-1.5 text-[10px] leading-[16px] text-violet-700 dark:text-violet-300 bg-violet-500/10 border border-dashed border-violet-400/50 truncate`}
                         >
@@ -787,18 +793,47 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
             {selectedDayExternal.map((ev) => (
               <div
                 key={ev.id}
+                onDoubleClick={() => onAddEventToTrip?.(ev)}
                 className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-dashed border-violet-400/50 bg-violet-500/5 text-xs"
               >
                 <span className="text-violet-800 dark:text-violet-200 truncate">
                   Google Calendar · {ev.summary}
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-violet-600 dark:text-violet-300 shrink-0">
-                  {new Date(ev.startTime).toLocaleTimeString(undefined, {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false,
-                  })}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-[11px] tabular-nums text-violet-600 dark:text-violet-300">
+                    {ev.allDay
+                      ? 'All day'
+                      : new Date(ev.startTime).toLocaleTimeString(undefined, {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: false,
+                        })}
+                  </span>
+                  {ev.htmlLink && (
+                    <a
+                      href={ev.htmlLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                    >
+                      Open
+                    </a>
+                  )}
+                  {onAddEventToTrip && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddEventToTrip(ev);
+                      }}
+                      className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Add to trip
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

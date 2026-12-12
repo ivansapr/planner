@@ -8,6 +8,8 @@ interface BookingModalProps {
   initialBooking: Booking | null;
   defaultTripId?: string;
   defaultStartIso?: string;
+  /** Prefilled fields for a new booking (e.g. converted from a Google Calendar event). */
+  prefill?: Omit<Booking, 'id' | 'ownerId'>;
   onSave: (data: Omit<Booking, 'id' | 'ownerId'>, existingId?: string) => Promise<void>;
   onDelete?: (bookingId: string) => Promise<void>;
   onCreateNewTripQuick: () => void;
@@ -26,46 +28,49 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   initialBooking,
   defaultTripId,
   defaultStartIso,
+  prefill,
   onSave,
   onDelete,
   onCreateNewTripQuick,
   onClose,
 }) => {
+  // A new booking can start from prefilled values; saving still creates a new one.
+  const seed: Partial<Booking> | null = initialBooking ?? prefill ?? null;
   const fallbackStart = defaultStartIso
     ? new Date(defaultStartIso)
     : new Date(Date.now() + 3_600_000);
   const fallbackEnd = new Date(fallbackStart.getTime() + 2 * 3_600_000);
 
   const [tripId, setTripId] = useState(
-    initialBooking?.tripId || defaultTripId || trips[0]?.id || ''
+    seed?.tripId || defaultTripId || trips[0]?.id || ''
   );
-  const [type, setType] = useState<BookingType>(initialBooking?.type || 'train');
-  const [title, setTitle] = useState(initialBooking?.title || '');
+  const [type, setType] = useState<BookingType>(seed?.type || 'train');
+  const [title, setTitle] = useState(seed?.title || '');
   const [startLocal, setStartLocal] = useState(
-    toLocalInputValue(initialBooking?.startTime || fallbackStart.toISOString())
+    toLocalInputValue(seed?.startTime || fallbackStart.toISOString())
   );
   const [endLocal, setEndLocal] = useState(
-    toLocalInputValue(initialBooking?.endTime || fallbackEnd.toISOString())
+    toLocalInputValue(seed?.endTime || fallbackEnd.toISOString())
   );
   const [origin, setOrigin] = useState<SelectedPlaceValue>({
-    name: initialBooking?.originName || '',
-    address: initialBooking?.originAddress || '',
-    placeId: initialBooking?.originPlaceId || '',
-    lat: initialBooking?.originLat ?? null,
-    lng: initialBooking?.originLng ?? null,
+    name: seed?.originName || '',
+    address: seed?.originAddress || '',
+    placeId: seed?.originPlaceId || '',
+    lat: seed?.originLat ?? null,
+    lng: seed?.originLng ?? null,
   });
   const [destination, setDestination] = useState<SelectedPlaceValue>({
-    name: initialBooking?.destinationName || '',
-    address: initialBooking?.destinationAddress || '',
-    placeId: initialBooking?.destinationPlaceId || '',
-    lat: initialBooking?.destinationLat ?? null,
-    lng: initialBooking?.destinationLng ?? null,
+    name: seed?.destinationName || '',
+    address: seed?.destinationAddress || '',
+    placeId: seed?.destinationPlaceId || '',
+    lat: seed?.destinationLat ?? null,
+    lng: seed?.destinationLng ?? null,
   });
-  const [provider, setProvider] = useState(initialBooking?.provider || '');
+  const [provider, setProvider] = useState(seed?.provider || '');
   const [confirmationCode, setConfirmationCode] = useState(
-    initialBooking?.confirmationCode || ''
+    seed?.confirmationCode || ''
   );
-  const [notes, setNotes] = useState(initialBooking?.notes || '');
+  const [notes, setNotes] = useState(seed?.notes || '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -113,7 +118,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           provider: provider.trim(),
           confirmationCode: confirmationCode.trim(),
           notes: notes.trim(),
-          googleEventId: initialBooking?.googleEventId || '',
+          googleEventId: initialBooking?.googleEventId || prefill?.googleEventId || '',
         },
         initialBooking?.id
       );
@@ -147,9 +152,16 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         className="w-full max-w-md h-full bg-white dark:bg-[#111827] border-l border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl"
       >
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {initialBooking ? 'Edit booking' : 'New booking'}
-          </h2>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {initialBooking ? 'Edit booking' : prefill ? 'Add calendar event to a trip' : 'New booking'}
+            </h2>
+            {!initialBooking && prefill && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Filled in from your Google Calendar event. Check the type, places and trip, then save.
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
