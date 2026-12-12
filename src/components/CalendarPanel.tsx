@@ -33,6 +33,8 @@ interface CalendarPanelProps {
   onEditBooking: (booking: Booking) => void;
   onCreateBookingOnDate: (day: Date) => void;
   onDropBookingOnDate: (bookingId: string, targetDay: Date) => void;
+  /** Extra control rendered at the right end of the panel header (e.g. collapse button). */
+  headerAction?: React.ReactNode;
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -89,6 +91,7 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
   onEditBooking,
   onCreateBookingOnDate,
   onDropBookingOnDate,
+  headerAction,
 }) => {
   const [calMode, setCalMode] = useState<'month' | 'week'>('month');
   const [viewAnchor, setViewAnchor] = useState<Date>(() => startOfDay(selectedDate));
@@ -221,6 +224,7 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
+          {headerAction}
         </div>
       </div>
 
@@ -239,7 +243,7 @@ export const CalendarPanel: React.FC<CalendarPanelProps> = ({
       {/* Calendar Grid */}
       <div
         className={`flex-1 grid grid-cols-7 overflow-y-auto ${
-          calMode === 'month' ? 'auto-rows-fr' : 'grid-rows-1'
+          calMode === 'month' ? 'auto-rows-[minmax(74px,1fr)]' : 'grid-rows-1'
         }`}
       >
         {gridDays.map((day) => {

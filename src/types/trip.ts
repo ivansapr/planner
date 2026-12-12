@@ -78,6 +78,9 @@ export type ShortcutAction =
 
 export type ShortcutMap = Record<ShortcutAction, string>;
 
+export type PanelId = 'timeline' | 'map' | 'calendar';
+export type WorkspaceLayout = 'columns' | 'bottomTimeline';
+
 export interface UserPreferences {
   ownerId: string;
   theme: 'dark' | 'light';
@@ -85,6 +88,12 @@ export interface UserPreferences {
   showTimeline: boolean;
   showMap: boolean;
   showCalendar: boolean;
+  /** Local-only: 'columns' = side-by-side panels, 'bottomTimeline' = timeline docked full-width at the bottom. */
+  layout: WorkspaceLayout;
+  /** Local-only: panels that are collapsed to a slim bar (still mounted, expandable again). */
+  collapsedPanels: Record<PanelId, boolean>;
+  /** Local-only: bottom timeline height as % of the workspace height. */
+  bottomTimelineHeight: number;
   minTransferMinutes: number;
   shortcuts: ShortcutMap;
 }
@@ -138,6 +147,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   showTimeline: true,
   showMap: true,
   showCalendar: true,
+  layout: 'columns',
+  collapsedPanels: { timeline: false, map: false, calendar: false },
+  bottomTimelineHeight: 40,
   minTransferMinutes: 45,
   shortcuts: { ...DEFAULT_SHORTCUTS },
 };
