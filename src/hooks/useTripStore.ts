@@ -36,6 +36,29 @@ import {
 
 const GUEST_STORAGE_KEY = 'wayline_guest_workspace_v1';
 const PREFS_STORAGE_KEY = 'wayline_local_prefs_v1';
+/**
+ * Set while a user is signed in. On reload, Firebase takes a moment to restore the
+ * session; this hint lets the app wait for the account's trips instead of flashing
+ * the guest (sample) workspace in the meantime.
+ */
+const SIGNED_IN_HINT_KEY = 'tp.signedIn';
+
+function readSignedInHint(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSignedInHint(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(SIGNED_IN_HINT_KEY, '1');
+    else localStorage.removeItem(SIGNED_IN_HINT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 interface GuestSnapshot {
   trips: Trip[];
@@ -98,15 +121,21 @@ export function useTripStore(isOnline: boolean) {
   const [authReady, setAuthReady] = useState(false);
   const [hasCalendarToken, setHasCalendarToken] = useState(false);
 
+  // Returning signed-in users start empty and wait for their account; guests get the
+  // local (or sample) workspace straight away.
+  const expectSignedIn = useRef(readSignedInHint());
   const initialGuest = useRef<GuestSnapshot | null>(null);
   if (!initialGuest.current) {
-    initialGuest.current = loadLocalGuestWorkspace();
+    initialGuest.current = expectSignedIn.current
+      ? { trips: [], bookings: [] }
+      : loadLocalGuestWorkspace();
   }
 
   const [trips, setTrips] = useState<Trip[]>(initialGuest.current.trips);
   const [bookings, setBookings] = useState<Booking[]>(initialGuest.current.bookings);
   const [preferences, setPreferences] = useState<UserPreferences>(loadLocalPreferences);
-  const [loadingCloud, setLoadingCloud] = useState(false);
+  const [loadingCloud, setLoadingCloud] = useState(expectSignedIn.current);
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
 
   const uid = user?.uid ?? null;
@@ -114,14 +143,16 @@ export function useTripStore(isOnline: boolean) {
 
   // Persist guest workspace locally when not signed in
   useEffect(() => {
-    if (!uid) {
+    // Wait for auth: before it resolves a returning user's view is empty on purpose,
+    // and saving that would wipe the guest workspace.
+    if (!uid && authReady) {
       try {
         localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify({ trips, bookings }));
       } catch {
         // ignore quota errors
       }
     }
-  }, [uid, trips, bookings]);
+  }, [uid, authReady, trips, bookings]);
 
   // Persist preferences locally always so dark mode & layout stay instant on boot
   useEffect(() => {
@@ -134,10 +165,21 @@ export function useTripStore(isOnline: boolean) {
 
   // Subscribe to Firebase Auth
   useEffect(() => {
+    let lastUid: string | null = null;
     const unsub = subscribeAuth((u, hasToken) => {
       setUser(u);
       setHasCalendarToken(hasToken);
       setAuthReady(true);
+      writeSignedInHint(Boolean(u));
+      if (u && u.uid !== lastUid) {
+        // Never show guest or sample trips to a signed-in user: clear them and wait
+        // for the account's own data from Firestore.
+        setTrips([]);
+        setBookings([]);
+        setLoadingCloud(true);
+        setCloudError(null);
+      }
+      lastUid = u?.uid ?? null;
       if (!u) {
         const guest = loadLocalGuestWorkspace();
         setTrips(guest.trips);
@@ -192,7 +234,14 @@ export function useTripStore(isOnline: boolean) {
       },
       (err) => {
         setLoadingCloud(false);
-        handleFirestoreError(err, OperationType.LIST, tripsPath);
+        setCloudError(
+          `Couldn't load your trips from the cloud: ${err instanceof Error ? err.message : String(err)}`
+        );
+        try {
+          handleFirestoreError(err, OperationType.LIST, tripsPath);
+        } catch {
+          /* already logged; shown via cloudError */
+        }
       }
     );
 
@@ -241,7 +290,14 @@ export function useTripStore(isOnline: boolean) {
       },
       (err) => {
         setLoadingCloud(false);
-        handleFirestoreError(err, OperationType.LIST, bookingsPath);
+        setCloudError(
+          `Couldn't load your trips from the cloud: ${err instanceof Error ? err.message : String(err)}`
+        );
+        try {
+          handleFirestoreError(err, OperationType.LIST, bookingsPath);
+        } catch {
+          /* already logged; shown via cloudError */
+        }
       }
     );
 
@@ -500,6 +556,7 @@ export function useTripStore(isOnline: boolean) {
     bookings,
     preferences,
     loadingCloud,
+    cloudError,
     syncMode,
     updatePreferences,
     createTrip,
