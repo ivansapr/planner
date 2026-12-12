@@ -1,0 +1,254 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidColor(color) {
+      return color is string && color in ['cobalt', 'emerald', 'violet', 'amber', 'rose', 'teal'];
+    }
+
+    function isValidBookingType(bType) {
+      return bType is string && bType in ['flight', 'train', 'car', 'hotel'];
+    }
+
+    function isOptionalLat(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= -90 && data[key] <= 90);
+    }
+
+    function isOptionalLng(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= -180 && data[key] <= 180);
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'color', 'notes', 'visible', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'color', 'notes', 'visible', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidColor(data.color)
+        && data.notes is string && data.notes.size() <= 1000
+        && data.visible is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tripId', 'type', 'title', 'startTime', 'endTime',
+          'originName', 'originAddress', 'originPlaceId',
+          'destinationName', 'destinationAddress', 'destinationPlaceId',
+          'provider', 'confirmationCode', 'notes', 'googleEventId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tripId', 'type', 'title', 'startTime', 'endTime',
+          'originName', 'originAddress', 'originPlaceId', 'originLat', 'originLng',
+          'destinationName', 'destinationAddress', 'destinationPlaceId', 'destinationLat', 'destinationLng',
+          'provider', 'confirmationCode', 'notes', 'googleEventId',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.tripId)
+        && isValidBookingType(data.type)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.startTime is string && data.startTime.size() >= 10 && data.startTime.size() <= 40
+        && data.endTime is string && data.endTime.size() >= 10 && data.endTime.size() <= 40
+        && data.originName is string && data.originName.size() <= 200
+        && data.originAddress is string && data.originAddress.size() <= 300
+        && data.originPlaceId is string && data.originPlaceId.size() <= 200
+        && isOptionalLat(data, 'originLat')
+        && isOptionalLng(data, 'originLng')
+        && data.destinationName is string && data.destinationName.size() <= 200
+        && data.destinationAddress is string && data.destinationAddress.size() <= 300
+        && data.destinationPlaceId is string && data.destinationPlaceId.size() <= 200
+        && isOptionalLat(data, 'destinationLat')
+        && isOptionalLng(data, 'destinationLng')
+        && data.provider is string && data.provider.size() <= 100
+        && data.confirmationCode is string && data.confirmationCode.size() <= 60
+        && data.notes is string && data.notes.size() <= 1000
+        && data.googleEventId is string && data.googleEventId.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShortcutValue(shortcuts, key) {
+      return key in shortcuts && shortcuts[key] is string && shortcuts[key].size() >= 1 && shortcuts[key].size() <= 16;
+    }
+
+    function isValidShortcutsMap(shortcuts) {
+      return shortcuts is map
+        && shortcuts.keys().hasAll([
+          'newBooking', 'newTrip', 'search', 'toggleTheme',
+          'toggleTimeline', 'toggleMap', 'toggleCalendar',
+          'exportMenu', 'calendarSync', 'shortcutsHelp'
+        ])
+        && shortcuts.keys().hasOnly([
+          'newBooking', 'newTrip', 'search', 'toggleTheme',
+          'toggleTimeline', 'toggleMap', 'toggleCalendar',
+          'exportMenu', 'calendarSync', 'shortcutsHelp'
+        ])
+        && isValidShortcutValue(shortcuts, 'newBooking')
+        && isValidShortcutValue(shortcuts, 'newTrip')
+        && isValidShortcutValue(shortcuts, 'search')
+        && isValidShortcutValue(shortcuts, 'toggleTheme')
+        && isValidShortcutValue(shortcuts, 'toggleTimeline')
+        && isValidShortcutValue(shortcuts, 'toggleMap')
+        && isValidShortcutValue(shortcuts, 'toggleCalendar')
+        && isValidShortcutValue(shortcuts, 'exportMenu')
+        && isValidShortcutValue(shortcuts, 'calendarSync')
+        && isValidShortcutValue(shortcuts, 'shortcutsHelp');
+    }
+
+    function isValidUserPreferences(data) {
+      return data.keys().hasAll([
+          'ownerId', 'theme', 'panelWidths', 'showTimeline', 'showMap',
+          'showCalendar', 'minTransferMinutes', 'shortcuts', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'theme', 'panelWidths', 'showTimeline', 'showMap',
+          'showCalendar', 'minTransferMinutes', 'shortcuts', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.theme is string && data.theme in ['dark', 'light']
+        && data.panelWidths is list && data.panelWidths.size() == 3
+        && data.panelWidths[0] is number && data.panelWidths[0] >= 10 && data.panelWidths[0] <= 80
+        && data.panelWidths[1] is number && data.panelWidths[1] >= 10 && data.panelWidths[1] <= 80
+        && data.panelWidths[2] is number && data.panelWidths[2] >= 10 && data.panelWidths[2] <= 80
+        && data.showTimeline is bool
+        && data.showMap is bool
+        && data.showCalendar is bool
+        && data.minTransferMinutes is number && data.minTransferMinutes >= 0 && data.minTransferMinutes <= 360
+        && isValidShortcutsMap(data.shortcuts)
+        && data.updatedAt is timestamp;
+    }
+
+    function ownsTripAfter(tripId) {
+      return existsAfter(/databases/$(database)/documents/trips/$(tripId))
+        && getAfter(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid;
+    }
+
+    // Trips collection
+    match /trips/{tripId} {
+      allow get: if isSignedIn() && isValidId(tripId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(tripId)
+        && isValidTrip(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(tripId)
+        && isValidTrip(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit trip metadata
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'color', 'notes', 'visible', 'updatedAt']) ||
+          // Action: Toggle visibility
+          incoming().diff(existing()).affectedKeys().hasOnly(['visible', 'updatedAt'])
+        );
+
+      allow delete: if isVerified() && isValidId(tripId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Bookings collection
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsTripAfter(incoming().tripId);
+
+      allow update: if isVerified()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && ownsTripAfter(incoming().tripId)
+        && (
+          // Action: Reschedule booking via drag-and-drop or conflict shift/split
+          incoming().diff(existing()).affectedKeys().hasOnly(['startTime', 'endTime', 'updatedAt']) ||
+          // Action: Link Google Calendar event
+          incoming().diff(existing()).affectedKeys().hasOnly(['googleEventId', 'updatedAt']) ||
+          // Action: Update resolved location coordinates
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'originAddress', 'originPlaceId', 'originLat', 'originLng',
+            'destinationAddress', 'destinationPlaceId', 'destinationLat', 'destinationLng',
+            'updatedAt'
+          ]) ||
+          // Action: Full booking edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'tripId', 'type', 'title', 'startTime', 'endTime',
+            'originName', 'originAddress', 'originPlaceId', 'originLat', 'originLng',
+            'destinationName', 'destinationAddress', 'destinationPlaceId', 'destinationLat', 'destinationLng',
+            'provider', 'confirmationCode', 'notes', 'googleEventId', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerified() && isValidId(bookingId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Per-user workspace preferences (no list allowed)
+    match /userPreferences/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserPreferences(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserPreferences(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'theme', 'panelWidths', 'showTimeline', 'showMap',
+          'showCalendar', 'minTransferMinutes', 'shortcuts', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+    }
+  }
+}

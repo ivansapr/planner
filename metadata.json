@@ -1,0 +1,6 @@
+{
+  "name": "Wayline",
+  "description": "Minimal 3-column trip planner for visualizing overlapping trips, resolving scheduling conflicts across Timeline, Map, and Calendar, syncing with Google Calendar, and exporting PDF/ICS itineraries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

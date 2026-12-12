@@ -1,0 +1,258 @@
+{
+  "entities": {
+    "Trip": {
+      "title": "Trip",
+      "description": "A user-owned trip container with a color track and visibility toggle.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the trip owner."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the trip."
+        },
+        "color": {
+          "type": "string",
+          "enum": ["cobalt", "emerald", "violet", "amber", "rose", "teal"],
+          "description": "Accent track color token."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional trip summary or notes."
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "Whether this trip track is visible across Timeline, Map, and Calendar."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the trip was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the trip was last updated."
+        }
+      },
+      "required": ["ownerId", "title", "color", "notes", "visible", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A flight, train, car, or hotel booking assigned to a trip.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the parent Trip document."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["flight", "train", "car", "hotel"],
+          "description": "Transport or accommodation booking type."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Short descriptive booking label."
+        },
+        "startTime": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40,
+          "description": "ISO-8601 start date-time."
+        },
+        "endTime": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40,
+          "description": "ISO-8601 end date-time."
+        },
+        "originName": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Departure city, station, airport, or hotel name."
+        },
+        "originAddress": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Formatted origin address from Google Places."
+        },
+        "originPlaceId": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Google Place ID for origin."
+        },
+        "originLat": {
+          "type": "number",
+          "description": "Latitude of origin location."
+        },
+        "originLng": {
+          "type": "number",
+          "description": "Longitude of origin location."
+        },
+        "destinationName": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Arrival city, station, airport, or stay location."
+        },
+        "destinationAddress": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Formatted destination address from Google Places."
+        },
+        "destinationPlaceId": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Google Place ID for destination."
+        },
+        "destinationLat": {
+          "type": "number",
+          "description": "Latitude of destination location."
+        },
+        "destinationLng": {
+          "type": "number",
+          "description": "Longitude of destination location."
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Airline, rail operator, rental agency, or hotel chain."
+        },
+        "confirmationCode": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Booking confirmation or PNR code."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional itinerary notes."
+        },
+        "googleEventId": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Linked Google Calendar event ID if published."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the booking was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the booking was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "tripId",
+        "type",
+        "title",
+        "startTime",
+        "endTime",
+        "originName",
+        "originAddress",
+        "originPlaceId",
+        "destinationName",
+        "destinationAddress",
+        "destinationPlaceId",
+        "provider",
+        "confirmationCode",
+        "notes",
+        "googleEventId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Synced workspace layout, theme, transfer buffer, and keyboard shortcuts per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "Active color theme."
+        },
+        "panelWidths": {
+          "type": "array",
+          "description": "Percentage widths for Timeline, Map, and Calendar columns."
+        },
+        "showTimeline": {
+          "type": "boolean"
+        },
+        "showMap": {
+          "type": "boolean"
+        },
+        "showCalendar": {
+          "type": "boolean"
+        },
+        "minTransferMinutes": {
+          "type": "number",
+          "description": "Minimum transfer buffer minutes before alerting."
+        },
+        "shortcuts": {
+          "type": "object",
+          "description": "Customizable single-key keyboard shortcut bindings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "theme",
+        "panelWidths",
+        "showTimeline",
+        "showMap",
+        "showCalendar",
+        "minTransferMinutes",
+        "shortcuts",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Stores user-owned trip containers."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Stores user-owned flights, trains, car trips, and hotel stays linked to trips."
+    },
+    "/userPreferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Stores per-user workspace theme, column widths, and custom keyboard shortcuts."
+    }
+  }
+}
