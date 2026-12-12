@@ -718,6 +718,7 @@ export default function App() {
             onSelectBooking={handleSelectBooking}
             onHoverBooking={setHoveredBookingId}
             onEditBooking={(b) => setBookingModal({ open: true, booking: b })}
+            onEditTrip={(t) => setTripModal({ open: true, trip: t })}
             onCreateBookingOnDate={(day) => {
               const start = new Date(
                 day.getFullYear(),
