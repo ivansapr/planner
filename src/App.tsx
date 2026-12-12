@@ -68,6 +68,8 @@ export default function App() {
     bookings,
     preferences,
     syncMode,
+    loadingCloud,
+    cloudError,
     updatePreferences,
     createTrip,
     updateTrip,
@@ -153,6 +155,10 @@ export default function App() {
   const showToast = useCallback((message: string, undo?: () => void) => {
     setToast({ message, undo });
   }, []);
+
+  useEffect(() => {
+    if (cloudError) showToast(cloudError);
+  }, [cloudError, showToast]);
 
   // Live filtered bookings based on search query
   const filteredBookings = useMemo(() => {
@@ -900,7 +906,18 @@ export default function App() {
   const timelineCollapsed = isCollapsed('timeline');
 
   const workspaceShell = (
-    <div className="h-screen flex flex-col bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 overflow-hidden">
+    <div className="relative h-screen flex flex-col bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 overflow-hidden">
+      {loadingCloud && trips.length === 0 && (
+        <div
+          role="status"
+          className="absolute inset-0 top-14 z-40 flex items-center justify-center bg-slate-50/80 dark:bg-[#0B0F17]/80 backdrop-blur-sm"
+        >
+          <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
+            <span className="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-600 border-t-blue-500 animate-spin" />
+            Loading your trips…
+          </div>
+        </div>
+      )}
       {/* Rate-limit banner for the free OSM place search / routing servers */}
       {mapsQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm flex items-center justify-center gap-3">
