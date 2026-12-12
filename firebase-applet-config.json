@@ -1,12 +1,9 @@
 {
-  "projectId": "movinyl-ece59",
-  "appId": "1:507312476811:web:462304adb8e8554e8bfa8e",
-  "apiKey": "AIzaSyCauz3QoQJ_r_EtSbLcni62wy7ss6NBqq8",
-  "authDomain": "movinyl-ece59.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-4522701a-cbd2-4274-b564-493657659e78",
-  "storageBucket": "movinyl-ece59.firebasestorage.app",
-  "messagingSenderId": "507312476811",
-  "measurementId": "",
-  "oAuthClientId": "507312476811-f7ubikitr9qsv4kjft5pq1eoot12ikcd.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "trip-planner-d2cef",
+  "appId": "1:222898515429:web:eeb7ba5586a5c0785e530c",
+  "apiKey": "AIzaSyD6Wcl-dwZiQ8TfaZIRKBLCBGC-fdXo58s",
+  "authDomain": "trip-planner-d2cef.firebaseapp.com",
+  "storageBucket": "trip-planner-d2cef.firebasestorage.app",
+  "messagingSenderId": "222898515429",
+  "measurementId": ""
 }

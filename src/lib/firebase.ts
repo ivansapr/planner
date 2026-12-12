@@ -16,7 +16,7 @@ import {
   persistentMultipleTabManager,
   serverTimestamp,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import appletConfig from '../../firebase-applet-config.json';
 import {
   BLUEPRINT_LIMITS,
   Booking,
@@ -30,10 +30,36 @@ import {
 
 export const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.events'] as const;
 
+// Firebase config comes from VITE_FIREBASE_* build variables when VITE_FIREBASE_PROJECT_ID
+// is set (Docker / Coolify), otherwise from firebase-applet-config.json (Google AI Studio).
+// The two sources are never mixed, so a deploy cannot half-point at the old project.
+const env = import.meta.env;
+const firebaseConfig: {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+  measurementId?: string;
+  firestoreDatabaseId?: string;
+} = env.VITE_FIREBASE_PROJECT_ID
+  ? {
+      apiKey: env.VITE_FIREBASE_API_KEY ?? '',
+      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || `${env.VITE_FIREBASE_PROJECT_ID}.firebaseapp.com`,
+      projectId: env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET ?? '',
+      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '',
+      appId: env.VITE_FIREBASE_APP_ID ?? '',
+      measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || undefined,
+      firestoreDatabaseId: env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || undefined,
+    }
+  : appletConfig;
+
 const app = initializeApp(firebaseConfig);
 
 function createFirestoreInstance(): Firestore {
-  const dbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+  const dbId = firebaseConfig.firestoreDatabaseId;
   try {
     return dbId
       ? initializeFirestore(
